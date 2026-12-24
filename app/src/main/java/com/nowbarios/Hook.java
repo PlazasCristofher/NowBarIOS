@@ -1,7 +1,6 @@
 package com.nowbarios;
 
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.FrameLayout;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
@@ -11,8 +10,6 @@ import de.robv.android.xposed.XposedHelpers;
 import de.robv.android.xposed.callbacks.XC_LoadPackage.LoadPackageParam;
 
 public class Hook implements IXposedHookLoadPackage {
-
-    private static final String TAG_CARD = "nowbarios_card";
 
     @Override
     public void handleLoadPackage(LoadPackageParam lpparam) {
@@ -25,8 +22,13 @@ public class Hook implements IXposedHookLoadPackage {
             protected void afterHookedMethod(MethodHookParam param) {
                 View v = (View) param.thisObject;
                 if (!(v instanceof FrameLayout) || !esContenedor(v)) return;
-                final FrameLayout host = (FrameLayout) v;
-                host.post(() -> agregar(host));
+                v.post(() -> {
+                    try {
+                        PlayerCard.instalar(v);
+                    } catch (Throwable t) {
+                        XposedBridge.log(t);
+                    }
+                });
             }
         });
         XposedBridge.log("NowBarIOS: cargado");
@@ -39,18 +41,6 @@ public class Hook implements IXposedHookLoadPackage {
                     .equals(v.getResources().getResourceEntryName(v.getId()));
         } catch (Exception e) {
             return false;
-        }
-    }
-
-    private static void agregar(ViewGroup host) {
-        try {
-            if (host.findViewWithTag(TAG_CARD) != null) return;
-            PlayerCard card = new PlayerCard(host.getContext());
-            card.setTag(TAG_CARD);
-            host.addView(card, PlayerCard.posicion(host.getContext()));
-            XposedBridge.log("NowBarIOS: tarjeta agregada");
-        } catch (Throwable t) {
-            XposedBridge.log(t);
         }
     }
 }

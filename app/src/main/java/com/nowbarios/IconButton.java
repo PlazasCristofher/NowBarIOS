@@ -9,7 +9,7 @@ import android.view.View;
 
 /** Botones dibujados a mano para no depender de recursos ni de emojis. */
 class IconButton extends View {
-    static final int ANTERIOR = 0, PLAY = 1, PAUSA = 2, SIGUIENTE = 3;
+    static final int ANTERIOR = 0, PLAY = 1, PAUSA = 2, SIGUIENTE = 3, SALIDA = 4;
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
@@ -18,7 +18,7 @@ class IconButton extends View {
     IconButton(Context c, int tipo) {
         super(c);
         this.tipo = tipo;
-        paint.setColor(Color.WHITE);
+        paint.setColor(tipo == SALIDA ? 0x80000000 : 0xFF111111);
         setClickable(true);
     }
 
@@ -41,7 +41,7 @@ class IconButton extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
-        float s = Math.min(getWidth(), getHeight()) * 0.55f;
+        float s = Math.min(getWidth(), getHeight()) * (tipo == SALIDA ? 0.6f : 0.68f);
         float x = getWidth() / 2f, y = getHeight() / 2f;
         path.reset();
         if (tipo == PLAY) {
@@ -52,6 +52,18 @@ class IconButton extends View {
         } else if (tipo == SIGUIENTE) {
             triangulo(x - s * 0.6f, y, s * 0.6f, s * 0.75f);
             triangulo(x, y, s * 0.6f, s * 0.75f);
+        } else if (tipo == SALIDA) {
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(s * 0.08f);
+            float cy = y - s * 0.08f;
+            for (float r : new float[]{s * 0.22f, s * 0.42f, s * 0.62f}) {
+                canvas.drawArc(x - r, cy - r, x + r, cy + r, 140, 260, false, paint);
+            }
+            paint.setStyle(Paint.Style.FILL);
+            path.moveTo(x, cy + s * 0.12f);
+            path.lineTo(x + s * 0.36f, cy + s * 0.62f);
+            path.lineTo(x - s * 0.36f, cy + s * 0.62f);
+            path.close();
         } else {
             triangulo(x + s * 0.6f, y, -s * 0.6f, s * 0.75f);
             triangulo(x, y, -s * 0.6f, s * 0.75f);

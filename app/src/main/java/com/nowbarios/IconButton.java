@@ -32,7 +32,11 @@ class IconButton extends View {
     @Override
     protected void drawableStateChanged() {
         super.drawableStateChanged();
-        setAlpha(isPressed() ? 0.5f : 1f);
+        boolean p = isPressed();
+        animate().scaleX(p ? 0.75f : 1f).scaleY(p ? 0.75f : 1f).alpha(p ? 0.6f : 1f)
+                .setDuration(p ? 80 : 260)
+                .setInterpolator(new android.view.animation.OvershootInterpolator(p ? 0 : 3))
+                .start();
     }
 
     @Override

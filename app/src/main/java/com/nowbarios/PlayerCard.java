@@ -48,7 +48,7 @@ import de.robv.android.xposed.XposedBridge;
  */
 class PlayerCard extends FrameLayout {
 
-    private final FrameLayout panel;
+    private final LinearLayout panel;
     private final ImageView caratula;
     private final TextView titulo, artista, transcurrido, restante;
     private final SeekBar barra;

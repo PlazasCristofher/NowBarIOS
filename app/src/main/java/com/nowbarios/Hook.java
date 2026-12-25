@@ -21,6 +21,7 @@ public class Hook implements IXposedHookLoadPackage {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
                 View v = (View) param.thisObject;
+                NowBar.revisarNueva(v);
                 if (!(v instanceof FrameLayout) || !esContenedor(v)) return;
                 v.post(() -> {
                     try {

@@ -47,7 +47,7 @@ import de.robv.android.xposed.XposedHelpers;
 class PlayerCard extends FrameLayout {
 
     private static final int Y_BASE_DP = 116;   // altura de la tarjeta sobre el borde
-    private static final int VENTANA_DP = 700; // espacio libre para animar sin recortes
+    private static final int VENTANA_DP = 780; // espacio libre para animar sin recortes
 
     private Tarjeta panel;
     private ImageView caratula, grande;
@@ -56,6 +56,8 @@ class PlayerCard extends FrameLayout {
     private IconButton prev, play, next;
     private Puntos puntos;
     private LinearLayout textos;
+    private FrameLayout cajaTitulo, cajaArtista;
+    private float destinoX, destinoY, radio;
     private Drawable vidrio;
     private boolean regionTactil;
 
@@ -167,6 +169,11 @@ class PlayerCard extends FrameLayout {
                             r.set(pos[0], pos[1], pos[0] + panel.getWidth(), pos[1] + panel.getHeight());
                         }
                         region.set(r);
+                        if (!r.isEmpty() && expandida) {
+                            Rect g = new Rect();
+                            grande.getHitRect(g);
+                            region.union(g);
+                        }
                         return null;
                     });
             XposedHelpers.callMethod(getViewTreeObserver(), "addOnComputeInternalInsetsListener", oyente);
@@ -188,6 +195,12 @@ class PlayerCard extends FrameLayout {
             boolean puede = false;
             try {
                 puede = puedeVerse();
+                // la cancion se lee aunque no se vea: asi la Now Bar ya esta apagada al bloquear
+                if (sucio) {
+                    sucio = false;
+                    releer();
+                    NowBar.suprimir(hayMusica);
+                }
                 if (puede) actualizar();
                 revisar();
             } catch (Throwable t) {
@@ -343,35 +356,63 @@ class PlayerCard extends FrameLayout {
         panel.setTranslationX(lado.v);
         panel.setTranslationY((1 - a) * dp(56) + Deslizar.subida.v * 0.7f);
         if (vidrio != null) vidrio.setAlpha((int) (255 * alfa));
+        moverArte();
     }
 
-    private void aplicarArte() {
-        float e = Math.max(0, expandir.v);
-        int ancho = Math.min(dp(290), panel.getWidth() - dp(28));
+    /** Donde va la caratula grande: centrada entre el reloj y la tarjeta. */
+    private void medirDestino() {
+        int pantalla = getContext().getResources().getDisplayMetrics().heightPixels;
+        int[] yo = new int[2];
+        getLocationOnScreen(yo);
+        float reloj = Deslizar.fondoReloj(ancla.getRootView());
+        reloj = Math.max(pantalla * 0.18f, Math.min(pantalla * 0.3f, reloj));
+        float arriba = reloj - yo[1] + dp(18);
+        float abajo = panel.getTop() - dp(18);
+        int tam = (int) Math.max(dp(120), Math.min(getWidth() - dp(56), abajo - arriba));
+        destinoX = getWidth() / 2f;
+        destinoY = (arriba + abajo) / 2f;
         ViewGroup.LayoutParams g = grande.getLayoutParams();
-        g.height = (int) (ancho * e);
-        g.width = (int) (ancho * (0.6f + 0.4f * Math.min(1, e)));
+        g.width = g.height = tam;
         grande.setLayoutParams(g);
-        grande.setAlpha(Math.min(1, e * 1.5f));
-        grande.setVisibility(e > 0.01f ? VISIBLE : GONE);
-
-        float chico = Math.max(0, 1 - e);
-        LinearLayout.LayoutParams c = (LinearLayout.LayoutParams) caratula.getLayoutParams();
-        c.width = (int) (dp(54) * chico);
-        caratula.setLayoutParams(c);
-        caratula.setAlpha(Math.min(1, chico));
-        escalarArte();
-        LinearLayout.LayoutParams t = (LinearLayout.LayoutParams) textos.getLayoutParams();
-        t.leftMargin = (int) (dp(12) * Math.min(1, chico));
-        textos.setLayoutParams(t);
-        Deslizar.taparReloj(ancla.getRootView(), Math.max(0, Math.min(1, e)));
     }
 
-    private void escalarArte() {
+    /** Solo mueve y escala: no re-acomoda nada, por eso va fluido. */
+    private void moverArte() {
+        if (grande == null) return;
+        float e = expandir.v;
+        boolean volando = expandida || e > 0.005f;
+        grande.setVisibility(volando ? VISIBLE : GONE);
+        caratula.setAlpha(volando ? 0f : 1f);
         caratula.setScaleX(arte.v);
         caratula.setScaleY(arte.v);
-        grande.setScaleX(arte.v);
-        grande.setScaleY(arte.v);
+        centrar(cajaTitulo, titulo, e);
+        centrar(cajaArtista, artista, e);
+        if (!volando) return;
+
+        float tam = grande.getLayoutParams().width;
+        float chico = dp(54);
+        float x0 = panel.getLeft() + panel.getPaddingLeft() + chico / 2;
+        float y0 = panel.getTop() + panel.getPaddingTop() + chico / 2;
+        float escala = Math.max(0.05f, (chico + (tam - chico) * e) / tam * arte.v);
+        float x = x0 + (destinoX - x0) * e + panel.getTranslationX();
+        float y = y0 + (destinoY - y0) * e + panel.getTranslationY();
+        grande.setScaleX(escala);
+        grande.setScaleY(escala);
+        grande.setTranslationX(x - tam * escala / 2);
+        grande.setTranslationY(y - tam * escala / 2);
+        grande.setAlpha(panel.getAlpha());
+        float nuevo = (dp(11) + dp(5) * Math.max(0, Math.min(1, e))) / escala;
+        if (Math.abs(nuevo - radio) > 0.5f) {
+            radio = nuevo;
+            grande.invalidateOutline();
+        }
+    }
+
+    /** Titulo y artista pasan de la izquierda al centro al agrandar la caratula. */
+    private void centrar(FrameLayout caja, TextView t, float e) {
+        float ancho = Math.min(caja.getWidth(), t.getPaint().measureText(t.getText().toString()));
+        float centro = (panel.getWidth() - panel.getPaddingLeft() - panel.getPaddingRight()) / 2f;
+        caja.setTranslationX((centro - textos.getLeft() - ancho / 2) * e);
     }
 
     private static int dp(Context c, float v) {
@@ -390,8 +431,8 @@ class PlayerCard extends FrameLayout {
         aparece = new Resorte(0, 0.5f, 0.74f, v -> pintar());
         prensa = new Resorte(1, 0.35f, 0.62f, v -> pintar());
         lado = new Resorte(0, 0.42f, 0.86f, v -> pintar());
-        expandir = new Resorte(0, 0.5f, 0.8f, v -> aplicarArte());
-        arte = new Resorte(1, 0.45f, 0.6f, v -> escalarArte());
+        expandir = new Resorte(0, 0.5f, 0.82f, v -> moverArte());
+        arte = new Resorte(1, 0.45f, 0.6f, v -> moverArte());
 
         panel = new Tarjeta(c);
         panel.setPadding(dp(14), dp(14), dp(14), dp(6));
@@ -416,7 +457,7 @@ class PlayerCard extends FrameLayout {
                     postDelayed(() -> {
                         descartada = cancionActual; // vuelve con la siguiente cancion
                         hayMusica = false;
-                        mostrarNowBar();
+                        NowBar.suprimir(false);
                         revisar();
                     }, 260);
                 } else {
@@ -424,17 +465,6 @@ class PlayerCard extends FrameLayout {
                 }
             }
         };
-
-        grande = new ImageView(c);
-        grande.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        grande.setClipToOutline(true);
-        grande.setOutlineProvider(redondo(18));
-        grande.setVisibility(GONE);
-        grande.setOnClickListener(v -> alternarArte());
-        LinearLayout.LayoutParams lg = new LinearLayout.LayoutParams(0, 0);
-        lg.gravity = Gravity.CENTER_HORIZONTAL;
-        lg.bottomMargin = dp(4);
-        panel.addView(grande, lg);
 
         // Caratula, titulo, artista y la onda
         LinearLayout arriba = fila(c);
@@ -451,8 +481,15 @@ class PlayerCard extends FrameLayout {
         titulo = texto(c, 16, 0xFF111111);
         titulo.getPaint().setFakeBoldText(true);
         artista = texto(c, 15, 0x80000000);
-        textos.addView(titulo);
-        textos.addView(artista);
+        textos.setClipChildren(false);
+        cajaTitulo = new FrameLayout(c);
+        cajaTitulo.addView(titulo);
+        cajaArtista = new FrameLayout(c);
+        cajaArtista.addView(artista);
+        textos.addView(cajaTitulo, new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        textos.addView(cajaArtista, new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams lt = new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1);
         lt.leftMargin = dp(12);
         lt.rightMargin = dp(8);
@@ -537,6 +574,21 @@ class PlayerCard extends FrameLayout {
         lp.bottomMargin = dp(Y_BASE_DP);
         lp.topMargin = dp(12);
         addView(panel, lp);
+
+        grande = new ImageView(c);
+        grande.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        grande.setClipToOutline(true);
+        grande.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, Outline o) {
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), radio);
+            }
+        });
+        grande.setPivotX(0);
+        grande.setPivotY(0);
+        grande.setVisibility(GONE);
+        grande.setOnClickListener(v -> alternarArte());
+        addView(grande, new LayoutParams(0, 0, Gravity.TOP | Gravity.LEFT));
     }
 
     private void revisarTema() {
@@ -567,7 +619,8 @@ class PlayerCard extends FrameLayout {
     }
 
     private void alternarArte() {
-        if (arteActual == null) return;
+        if (arteActual == null || !regionTactil) return;
+        if (!expandida && expandir.v < 0.01f) medirDestino();
         expandida = !expandida;
         expandir.ir(expandida ? 1 : 0);
     }
@@ -682,7 +735,7 @@ class PlayerCard extends FrameLayout {
                 .removeOnActiveSessionsChangedListener(sesiones);
         for (MediaController c : escuchados) c.unregisterCallback(cambios);
         escuchados.clear();
-        mostrarNowBar();
+        NowBar.suprimir(false);
         super.onDetachedFromWindow();
     }
 
@@ -706,16 +759,9 @@ class PlayerCard extends FrameLayout {
 
     private void actualizar() {
         if (++vuelta % 20 == 0) sucio = true; // por si algun aviso se pierde
-        if (sucio) {
-            sucio = false;
-            releer();
-        }
         if (!hayMusica) return;
-        if (vuelta % 4 == 0) {
-            ocultarNowBar(ancla.getRootView());
-        } else {
-            for (View v : ocultas) if (v.getVisibility() == VISIBLE) v.setVisibility(INVISIBLE);
-        }
+        // por si la Now Bar ya existia antes de cargar el modulo
+        if (vuelta % 4 == 0) buscarNowBar(ancla.getRootView());
         progreso();
     }
 
@@ -725,7 +771,6 @@ class PlayerCard extends FrameLayout {
             hayMusica = false;
             descartada = null;
             estado = null;
-            mostrarNowBar();
             return;
         }
         MediaMetadata md = control.getMetadata();
@@ -741,7 +786,6 @@ class PlayerCard extends FrameLayout {
         cancionActual = String.valueOf(nombre);
         hayMusica = !cancionActual.equals(descartada);
         if (!hayMusica) return;
-        ocultarNowBar(ancla.getRootView());
 
         CharSequence quien = md.getText(MediaMetadata.METADATA_KEY_ARTIST);
         if (cambio && !primera && visible) {
@@ -827,25 +871,17 @@ class PlayerCard extends FrameLayout {
         return String.format(Locale.US, "%d:%02d", s / 60, s % 60);
     }
 
-    /** Esconde el reproductor de la Now Bar (vive en el plugin ClockPack). */
-    private void ocultarNowBar(View v) {
-        String n = v.getClass().getName();
-        if (n.endsWith(".NowBarMediaCardView") || n.endsWith(".NowBarMediaExpandPlayerView")) {
+    private void buscarNowBar(View v) {
+        if (v.getClass().getName().contains("NowBarMedia")) {
             if (!ocultas.contains(v)) {
                 ocultas.add(v);
-                XposedBridge.log("NowBarIOS: oculto " + n);
+                NowBar.revisarNueva(v);
             }
-            if (v.getVisibility() == VISIBLE) v.setVisibility(INVISIBLE);
             return;
         }
         if (v instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) v;
-            for (int i = 0; i < g.getChildCount(); i++) ocultarNowBar(g.getChildAt(i));
+            for (int i = 0; i < g.getChildCount(); i++) buscarNowBar(g.getChildAt(i));
         }
-    }
-
-    private void mostrarNowBar() {
-        for (View v : ocultas) v.setVisibility(VISIBLE);
-        ocultas.clear();
     }
 }

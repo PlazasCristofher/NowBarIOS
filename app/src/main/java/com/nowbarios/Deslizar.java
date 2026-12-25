@@ -20,9 +20,6 @@ import de.robv.android.xposed.XposedHelpers;
 class Deslizar {
     /** Cuanto ha subido el dedo (cero o negativo). */
     static final Resorte subida = new Resorte(0, 0.45f, 0.78f, v -> aplicar());
-    /** 0 a 1: la caratula en grande esconde el reloj. */
-    static float tapado;
-
     private static float inicio, inicioX;
     private static boolean activo, movido;
     private static final List<View> relojes = new ArrayList<>();
@@ -96,10 +93,16 @@ class Deslizar {
         return Math.max(0, Math.min(1, -subida.v / (360 * d)));
     }
 
-    static void taparReloj(View raiz, float cuanto) {
-        if (relojes.isEmpty() && raiz != null && cuanto > 0) buscarRelojes(raiz);
-        tapado = cuanto;
-        aplicar();
+    /** Borde inferior del reloj en pantalla; el reloj se queda visible siempre. */
+    static float fondoReloj(View raiz) {
+        if (relojes.isEmpty()) buscarRelojes(raiz);
+        float fondo = 0;
+        int[] pos = new int[2];
+        for (View v : relojes) {
+            v.getLocationOnScreen(pos);
+            fondo = Math.max(fondo, pos[1] + v.getHeight());
+        }
+        return fondo;
     }
 
     private static void aplicar() {
@@ -115,7 +118,6 @@ class Deslizar {
                 m.postTranslate(0, dy);
                 v.setAnimationMatrix(m);
             }
-            v.setTransitionAlpha(1 - tapado);
         }
         PlayerCard card = PlayerCard.actual();
         if (card != null) card.pintar();
@@ -124,7 +126,6 @@ class Deslizar {
     private static void soltarRelojes() {
         for (View v : relojes) {
             v.setAnimationMatrix(null);
-            v.setTransitionAlpha(1);
         }
         relojes.clear();
     }
@@ -144,7 +145,7 @@ class Deslizar {
                 movido = false;
                 activo = card != null && card.enBloqueo();
                 if (activo) {
-                    if (tapado == 0) buscarRelojes(raiz);
+                    buscarRelojes(raiz);
                     velocidad = VelocityTracker.obtain();
                     velocidad.addMovement(e);
                 }

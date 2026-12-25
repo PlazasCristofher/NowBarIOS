@@ -46,7 +46,7 @@ import de.robv.android.xposed.XposedHelpers;
  */
 class PlayerCard extends FrameLayout {
 
-    private static final int Y_BASE_DP = 88;   // altura de la tarjeta sobre el borde
+    private static final int Y_BASE_DP = 116;   // altura de la tarjeta sobre el borde
     private static final int VENTANA_DP = 700; // espacio libre para animar sin recortes
 
     private Tarjeta panel;
@@ -70,6 +70,36 @@ class PlayerCard extends FrameLayout {
     private long saliendoHasta;
     private boolean oscuro;
     private IconButton salida;
+
+    // razones temporales para estar oculto
+    private boolean bajando, trasBajar, dialogoVisto;
+    private long esperaHasta, salidaDesde;
+    private View dialogo;
+
+    // estado en memoria: solo se vuelve a leer cuando la app avisa un cambio
+    private boolean sucio = true;
+    private PlaybackState estado;
+    private int vuelta;
+    private long bloqueoLeido;
+    private boolean bloqueado;
+    private final List<MediaController> escuchados = new ArrayList<>();
+    private final MediaController.Callback cambios = new MediaController.Callback() {
+        @Override
+        public void onPlaybackStateChanged(PlaybackState s) {
+            marcar();
+        }
+
+        @Override
+        public void onMetadataChanged(MediaMetadata m) {
+            marcar();
+        }
+
+        @Override
+        public void onSessionDestroyed() {
+            marcar();
+        }
+    };
+    private final MediaSessionManager.OnActiveSessionsChangedListener sesiones = this::escuchar;
     private final List<View> ocultas = new ArrayList<>();
 
     private static PlayerCard instancia;
@@ -155,8 +185,10 @@ class PlayerCard extends FrameLayout {
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
+            boolean puede = false;
             try {
-                if (puedeVerse()) actualizar();
+                puede = puedeVerse();
+                if (puede) actualizar();
                 revisar();
             } catch (Throwable t) {
                 if (!reportado) {
@@ -164,9 +196,65 @@ class PlayerCard extends FrameLayout {
                     XposedBridge.log(t);
                 }
             }
-            postDelayed(this, 250);
+            postDelayed(this, puede ? 250 : 800);
         }
     };
+
+    private void marcar() {
+        sucio = true;
+        removeCallbacks(tick);
+        post(tick);
+    }
+
+    private void escuchar(List<MediaController> lista) {
+        for (MediaController c : escuchados) c.unregisterCallback(cambios);
+        escuchados.clear();
+        if (lista != null) {
+            for (MediaController c : lista) {
+                c.registerCallback(cambios, getHandler());
+                escuchados.add(c);
+            }
+        }
+        marcar();
+    }
+
+    /** Gesto hacia abajo (Control Center): se quita de inmediato. */
+    void bajando(boolean si) {
+        if (si == bajando) return;
+        bajando = si;
+        if (si) {
+            trasBajar = true;
+            mostrar(false);
+        } else {
+            esperaHasta = SystemClock.uptimeMillis() + 350;
+        }
+    }
+
+    /** Llego el dialogo de salida de audio: volvemos cuando se cierre. */
+    void dialogoAbierto(View decor) {
+        if (salidaDesde == 0 || SystemClock.uptimeMillis() - salidaDesde > 2000) return;
+        dialogo = decor;
+        dialogoVisto = true;
+    }
+
+    private boolean tapadaPorSalida() {
+        if (salidaDesde == 0) return false;
+        long hace = SystemClock.uptimeMillis() - salidaDesde;
+        if (hace < 900) return true;
+        if (dialogoVisto) {
+            if (dialogo.isAttachedToWindow()) return true;
+        } else if (!ancla.hasWindowFocus() && hace < 60000) {
+            return true; // el panel no es un dialogo nuestro, pero algo tiene el foco
+        }
+        olvidarSalida();
+        return false;
+    }
+
+    private void olvidarSalida() {
+        salidaDesde = 0;
+        dialogo = null;
+        dialogoVisto = false;
+    }
 
     /** El sistema avisa que ya esta desbloqueando: se quita en el acto. */
     void saliendo(boolean si) {
@@ -178,10 +266,15 @@ class PlayerCard extends FrameLayout {
     }
 
     private boolean puedeVerse() {
-        return ancla != null
-                && SystemClock.uptimeMillis() > saliendoHasta
-                && getContext().getSystemService(PowerManager.class).isInteractive()
-                && getContext().getSystemService(KeyguardManager.class).isKeyguardLocked()
+        if (ancla == null) return false;
+        long ahora = SystemClock.uptimeMillis();
+        // preguntar el bloqueo cruza procesos: no hacerlo en cada cuadro
+        if (ahora - bloqueoLeido > 100) {
+            bloqueoLeido = ahora;
+            bloqueado = getContext().getSystemService(PowerManager.class).isInteractive()
+                    && getContext().getSystemService(KeyguardManager.class).isKeyguardLocked();
+        }
+        return bloqueado && ahora > saliendoHasta
                 && ancla.isShown() && ancla.getWindowVisibility() == VISIBLE;
     }
 
@@ -200,14 +293,25 @@ class PlayerCard extends FrameLayout {
 
     private void revisar() {
         boolean puede = puedeVerse();
-        if (!puede) Deslizar.reiniciar();
-        else revisarTema();
+        if (!puede) {
+            Deslizar.reiniciar();
+            bajando = trasBajar = false;
+            olvidarSalida();
+        } else {
+            revisarTema();
+        }
         float alfa = puede ? alfaBloqueo() : 0;
-        mostrar(puede && hayMusica && alfa > 0.02f);
+        boolean si = puede && hayMusica && alfa > 0.02f && !bajando && !tapadaPorSalida();
+        if (si && trasBajar) {
+            // despues del gesto solo vuelve si el bloqueo quedo completo otra vez
+            si = alfa > 0.9f && SystemClock.uptimeMillis() > esperaHasta;
+            if (si) trasBajar = false;
+        }
         if (puede && alfa != alfaSistema) {
             alfaSistema = alfa;
-            pintar();
+            if (visible) pintar();
         }
+        mostrar(si);
     }
 
     private void mostrar(boolean si) {
@@ -243,27 +347,31 @@ class PlayerCard extends FrameLayout {
 
     private void aplicarArte() {
         float e = Math.max(0, expandir.v);
-        int ancho = Math.min(dp(320), panel.getWidth() - dp(32));
+        int ancho = Math.min(dp(290), panel.getWidth() - dp(28));
         ViewGroup.LayoutParams g = grande.getLayoutParams();
         g.height = (int) (ancho * e);
         g.width = (int) (ancho * (0.6f + 0.4f * Math.min(1, e)));
         grande.setLayoutParams(g);
         grande.setAlpha(Math.min(1, e * 1.5f));
         grande.setVisibility(e > 0.01f ? VISIBLE : GONE);
-        grande.setScaleX(arte.v);
-        grande.setScaleY(arte.v);
 
         float chico = Math.max(0, 1 - e);
         LinearLayout.LayoutParams c = (LinearLayout.LayoutParams) caratula.getLayoutParams();
-        c.width = (int) (dp(62) * chico);
+        c.width = (int) (dp(54) * chico);
         caratula.setLayoutParams(c);
         caratula.setAlpha(Math.min(1, chico));
-        caratula.setScaleX(arte.v);
-        caratula.setScaleY(arte.v);
+        escalarArte();
         LinearLayout.LayoutParams t = (LinearLayout.LayoutParams) textos.getLayoutParams();
         t.leftMargin = (int) (dp(12) * Math.min(1, chico));
         textos.setLayoutParams(t);
         Deslizar.taparReloj(ancla.getRootView(), Math.max(0, Math.min(1, e)));
+    }
+
+    private void escalarArte() {
+        caratula.setScaleX(arte.v);
+        caratula.setScaleY(arte.v);
+        grande.setScaleX(arte.v);
+        grande.setScaleY(arte.v);
     }
 
     private static int dp(Context c, float v) {
@@ -283,12 +391,12 @@ class PlayerCard extends FrameLayout {
         prensa = new Resorte(1, 0.35f, 0.62f, v -> pintar());
         lado = new Resorte(0, 0.42f, 0.86f, v -> pintar());
         expandir = new Resorte(0, 0.5f, 0.8f, v -> aplicarArte());
-        arte = new Resorte(1, 0.45f, 0.6f, v -> aplicarArte());
+        arte = new Resorte(1, 0.45f, 0.6f, v -> escalarArte());
 
         panel = new Tarjeta(c);
-        panel.setPadding(dp(16), dp(16), dp(16), dp(8));
+        panel.setPadding(dp(14), dp(14), dp(14), dp(6));
         panel.setClipToOutline(true);
-        panel.setOutlineProvider(redondo(32));
+        panel.setOutlineProvider(redondo(30));
         panel.setBackgroundColor(0xEBF2F2F4);
         panel.gestos = new Tarjeta.Gestos() {
             @Override
@@ -337,12 +445,12 @@ class PlayerCard extends FrameLayout {
         caratula.setClipToOutline(true);
         caratula.setOutlineProvider(redondo(11));
         caratula.setOnClickListener(v -> alternarArte());
-        arriba.addView(caratula, new LinearLayout.LayoutParams(dp(62), dp(62)));
+        arriba.addView(caratula, new LinearLayout.LayoutParams(dp(54), dp(54)));
         textos = new LinearLayout(c);
         textos.setOrientation(LinearLayout.VERTICAL);
-        titulo = texto(c, 18, 0xFF111111);
+        titulo = texto(c, 16, 0xFF111111);
         titulo.getPaint().setFakeBoldText(true);
-        artista = texto(c, 17, 0x80000000);
+        artista = texto(c, 15, 0x80000000);
         textos.addView(titulo);
         textos.addView(artista);
         LinearLayout.LayoutParams lt = new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1);
@@ -350,14 +458,14 @@ class PlayerCard extends FrameLayout {
         lt.rightMargin = dp(8);
         arriba.addView(textos, lt);
         puntos = new Puntos(c);
-        arriba.addView(puntos, new LinearLayout.LayoutParams(dp(28), dp(24)));
+        arriba.addView(puntos, new LinearLayout.LayoutParams(dp(26), dp(20)));
         panel.addView(arriba, new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
         // Barra de progreso con tiempos
         LinearLayout medio = fila(c);
-        transcurrido = texto(c, 12, 0x80000000);
-        restante = texto(c, 12, 0x80000000);
+        transcurrido = texto(c, 11, 0x80000000);
+        restante = texto(c, 11, 0x80000000);
         transcurrido.setFontFeatureSettings("tnum");
         restante.setFontFeatureSettings("tnum");
         barra = new BarraProgreso(c);
@@ -375,11 +483,11 @@ class PlayerCard extends FrameLayout {
             }
         };
         medio.addView(transcurrido);
-        medio.addView(barra, new LinearLayout.LayoutParams(0, dp(30), 1));
+        medio.addView(barra, new LinearLayout.LayoutParams(0, dp(26), 1));
         medio.addView(restante);
         LinearLayout.LayoutParams lm = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        lm.topMargin = dp(8);
+        lm.topMargin = dp(6);
         panel.addView(medio, lm);
 
         // Controles al centro y salida de audio a la derecha
@@ -411,13 +519,13 @@ class PlayerCard extends FrameLayout {
         });
         salida.setOnClickListener(v -> abrirSalida());
         for (IconButton b : new IconButton[]{prev, play, next}) {
-            LinearLayout.LayoutParams lb = new LinearLayout.LayoutParams(dp(60), dp(60));
+            LinearLayout.LayoutParams lb = new LinearLayout.LayoutParams(dp(52), dp(50));
             lb.leftMargin = lb.rightMargin = dp(12);
             centro.addView(b, lb);
         }
         abajo.addView(centro, new LayoutParams(LayoutParams.WRAP_CONTENT,
                 LayoutParams.WRAP_CONTENT, Gravity.CENTER));
-        abajo.addView(salida, new LayoutParams(dp(40), dp(44),
+        abajo.addView(salida, new LayoutParams(dp(34), dp(38),
                 Gravity.END | Gravity.CENTER_VERTICAL));
         panel.addView(abajo, new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
@@ -425,7 +533,7 @@ class PlayerCard extends FrameLayout {
         panel.setOnClickListener(v -> abrirApp());
         LayoutParams lp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM);
-        lp.leftMargin = lp.rightMargin = dp(12);
+        lp.leftMargin = lp.rightMargin = dp(18);
         lp.bottomMargin = dp(Y_BASE_DP);
         lp.topMargin = dp(12);
         addView(panel, lp);
@@ -475,7 +583,7 @@ class PlayerCard extends FrameLayout {
             Object raiz = XposedHelpers.callMethod(this, "getViewRootImpl");
             Drawable d = (Drawable) XposedHelpers.callMethod(raiz, "createBackgroundBlurDrawable");
             XposedHelpers.callMethod(d, "setBlurRadius", dp(40));
-            XposedHelpers.callMethod(d, "setCornerRadius", (float) dp(32));
+            XposedHelpers.callMethod(d, "setCornerRadius", (float) dp(30));
             XposedHelpers.callMethod(d, "setColor", oscuro ? 0x991C1C1E : 0x8CF6F6F8);
             panel.setBackground(d);
             vidrio = d;
@@ -491,6 +599,9 @@ class PlayerCard extends FrameLayout {
         Intent i = new Intent("com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG");
         i.setPackage("com.android.systemui");
         i.putExtra("package_name", control.getPackageName());
+        olvidarSalida();
+        salidaDesde = SystemClock.uptimeMillis();
+        mostrar(false);
         getContext().sendBroadcast(i);
     }
 
@@ -553,6 +664,13 @@ class PlayerCard extends FrameLayout {
         super.onAttachedToWindow();
         post(this::ponerVidrio);
         limitarToques();
+        try {
+            MediaSessionManager m = getContext().getSystemService(MediaSessionManager.class);
+            m.addOnActiveSessionsChangedListener(sesiones, null, getHandler());
+            escuchar(m.getActiveSessions(null));
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
         removeCallbacks(tick);
         post(tick);
     }
@@ -560,6 +678,10 @@ class PlayerCard extends FrameLayout {
     @Override
     protected void onDetachedFromWindow() {
         removeCallbacks(tick);
+        getContext().getSystemService(MediaSessionManager.class)
+                .removeOnActiveSessionsChangedListener(sesiones);
+        for (MediaController c : escuchados) c.unregisterCallback(cambios);
+        escuchados.clear();
         mostrarNowBar();
         super.onDetachedFromWindow();
     }
@@ -574,26 +696,44 @@ class PlayerCard extends FrameLayout {
         MediaSessionManager m = getContext().getSystemService(MediaSessionManager.class);
         MediaController pausada = null;
         for (MediaController c : m.getActiveSessions(null)) {
-            if (c.getMetadata() == null || c.getPlaybackState() == null) continue;
-            if (sonando(c)) return c;
-            if (pausada == null && c.getPlaybackState().getState() == PlaybackState.STATE_PAUSED) {
-                pausada = c;
-            }
+            PlaybackState s = c.getPlaybackState();
+            if (s == null) continue;
+            if (s.getState() == PlaybackState.STATE_PLAYING) return c;
+            if (pausada == null && s.getState() == PlaybackState.STATE_PAUSED) pausada = c;
         }
         return pausada;
     }
 
     private void actualizar() {
+        if (++vuelta % 20 == 0) sucio = true; // por si algun aviso se pierde
+        if (sucio) {
+            sucio = false;
+            releer();
+        }
+        if (!hayMusica) return;
+        if (vuelta % 4 == 0) {
+            ocultarNowBar(ancla.getRootView());
+        } else {
+            for (View v : ocultas) if (v.getVisibility() == VISIBLE) v.setVisibility(INVISIBLE);
+        }
+        progreso();
+    }
+
+    private void releer() {
         control = buscar();
         if (control == null) {
             hayMusica = false;
             descartada = null;
+            estado = null;
             mostrarNowBar();
             return;
         }
         MediaMetadata md = control.getMetadata();
-        PlaybackState st = control.getPlaybackState();
-        if (md == null || st == null) return;
+        estado = control.getPlaybackState();
+        if (md == null || estado == null) {
+            hayMusica = false;
+            return;
+        }
 
         CharSequence nombre = md.getText(MediaMetadata.METADATA_KEY_TITLE);
         boolean cambio = !cancionActual.equals(String.valueOf(nombre));
@@ -629,16 +769,19 @@ class PlayerCard extends FrameLayout {
         play.setTipo(suena ? IconButton.PAUSA : IconButton.PLAY);
 
         duracion = md.getLong(MediaMetadata.METADATA_KEY_DURATION);
-        long pos = st.getPosition();
-        if (suena) {
-            pos += (long) ((SystemClock.elapsedRealtime() - st.getLastPositionUpdateTime())
-                    * st.getPlaybackSpeed());
+        progreso();
+    }
+
+    private void progreso() {
+        if (estado == null || barra.tocando) return;
+        long pos = estado.getPosition();
+        if (estado.getState() == PlaybackState.STATE_PLAYING) {
+            pos += (long) ((SystemClock.elapsedRealtime() - estado.getLastPositionUpdateTime())
+                    * estado.getPlaybackSpeed());
         }
         pos = Math.max(0, duracion > 0 ? Math.min(pos, duracion) : pos);
-        if (!barra.tocando) {
-            barra.setFraccion(duracion > 0 ? (float) pos / duracion : 0);
-            tiempos(pos);
-        }
+        barra.setFraccion(duracion > 0 ? (float) pos / duracion : 0);
+        tiempos(pos);
     }
 
     private void tiempos(long pos) {

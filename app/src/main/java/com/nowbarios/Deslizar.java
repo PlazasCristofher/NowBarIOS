@@ -1,10 +1,12 @@
 package com.nowbarios;
 
+import android.app.Dialog;
 import android.graphics.Matrix;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -21,7 +23,7 @@ class Deslizar {
     /** 0 a 1: la caratula en grande esconde el reloj. */
     static float tapado;
 
-    private static float inicio;
+    private static float inicio, inicioX;
     private static boolean activo, movido;
     private static final List<View> relojes = new ArrayList<>();
     private static VelocityTracker velocidad;
@@ -53,6 +55,22 @@ class Deslizar {
         aviso(cl, sb + "phone.BiometricUnlockController", "startWakeAndUnlock");
         aviso(cl, sb + "policy.KeyguardStateControllerImpl", "notifyKeyguardGoingAway");
         aviso(cl, "com.android.keyguard.KeyguardUpdateMonitor", "setKeyguardGoingAway");
+    }
+
+    /** Cuando SystemUI muestra un dialogo, la tarjeta se entera (salida de audio). */
+    static void engancharDialogos() {
+        try {
+            XposedHelpers.findAndHookMethod(Dialog.class, "show", new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    PlayerCard card = PlayerCard.actual();
+                    Window w = ((Dialog) param.thisObject).getWindow();
+                    if (card != null && w != null) card.dialogoAbierto(w.getDecorView());
+                }
+            });
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
     }
 
     private static void aviso(ClassLoader cl, String clase, String metodo) {
@@ -122,6 +140,7 @@ class Deslizar {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 inicio = e.getRawY();
+                inicioX = e.getRawX();
                 movido = false;
                 activo = card != null && card.enBloqueo();
                 if (activo) {
@@ -133,7 +152,12 @@ class Deslizar {
             case MotionEvent.ACTION_MOVE: {
                 if (!activo) return;
                 velocidad.addMovement(e);
-                float dy = Math.min(0, e.getRawY() - inicio);
+                float bajo = e.getRawY() - inicio;
+                float umbral = 10 * raiz.getResources().getDisplayMetrics().density;
+                if (!movido && bajo > umbral && bajo > Math.abs(e.getRawX() - inicioX)) {
+                    card.bajando(true);
+                }
+                float dy = Math.min(0, bajo);
                 if (!movido && dy > -12) return;
                 movido = true;
                 subida.fijar(dy);
@@ -141,6 +165,7 @@ class Deslizar {
             }
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
+                if (card != null) card.bajando(false);
                 if (!activo) return;
                 activo = false;
                 if (movido) {

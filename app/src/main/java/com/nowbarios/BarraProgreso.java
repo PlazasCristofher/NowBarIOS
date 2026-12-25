@@ -17,12 +17,18 @@ class BarraProgreso extends View {
     Escucha escucha;
     boolean tocando;
     private float fraccion, xInicial, fraccionInicial;
+    private int tinta; // RGB de la barra: negro en claro, blanco en oscuro
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path recorte = new Path();
     private final Resorte grosor = new Resorte(0, 0.32f, 0.75f, v -> invalidate());
 
     BarraProgreso(Context c) {
         super(c);
+    }
+
+    void setOscuro(boolean si) {
+        tinta = si ? 0xFFFFFF : 0;
+        invalidate();
     }
 
     void setFraccion(float f) {
@@ -41,9 +47,9 @@ class BarraProgreso extends View {
         recorte.addRoundRect(margen, y - g / 2, margen + ancho, y + g / 2, g / 2, g / 2, Path.Direction.CW);
         int guardado = canvas.save();
         canvas.clipPath(recorte);
-        paint.setColor(0x2E000000);
+        paint.setColor(0x2E000000 | tinta);
         canvas.drawRect(margen, y - g, margen + ancho, y + g, paint);
-        paint.setColor(tocando ? 0xD9000000 : 0x8C000000);
+        paint.setColor((tocando ? 0xD9000000 : 0x8C000000) | tinta);
         canvas.drawRect(margen, y - g, margen + ancho * fraccion, y + g, paint);
         canvas.restoreToCount(guardado);
     }

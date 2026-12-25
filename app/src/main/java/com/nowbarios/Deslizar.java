@@ -1,5 +1,6 @@
 package com.nowbarios;
 
+import android.graphics.Matrix;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
@@ -21,7 +22,7 @@ class Deslizar {
     static float tapado;
 
     private static float inicio;
-    private static boolean activo, movido, relojEscondido;
+    private static boolean activo, movido;
     private static final List<View> relojes = new ArrayList<>();
     private static VelocityTracker velocidad;
     private static String reportado = "";
@@ -45,6 +46,31 @@ class Deslizar {
         }
     }
 
+    /** Engancha los avisos de SystemUI para esconder la tarjeta apenas empieza el desbloqueo. */
+    static void engancharDesbloqueo(ClassLoader cl) {
+        String sb = "com.android.systemui.statusbar.";
+        aviso(cl, sb + "phone.StatusBarKeyguardViewManager", "keyguardGoingAway");
+        aviso(cl, sb + "phone.BiometricUnlockController", "startWakeAndUnlock");
+        aviso(cl, sb + "policy.KeyguardStateControllerImpl", "notifyKeyguardGoingAway");
+        aviso(cl, "com.android.keyguard.KeyguardUpdateMonitor", "setKeyguardGoingAway");
+    }
+
+    private static void aviso(ClassLoader cl, String clase, String metodo) {
+        try {
+            XposedBridge.hookAllMethods(XposedHelpers.findClass(clase, cl), metodo, new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    PlayerCard card = PlayerCard.actual();
+                    if (card == null) return;
+                    boolean sale = param.args.length == 0 || !Boolean.FALSE.equals(param.args[0]);
+                    card.post(() -> card.saliendo(sale));
+                }
+            });
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
+    }
+
     static float avance() {
         PlayerCard card = PlayerCard.actual();
         if (card == null) return 0;
@@ -60,15 +86,35 @@ class Deslizar {
 
     private static void aplicar() {
         float a = avance();
+        float dy = subida.v * 0.45f, s = 1 - 0.14f * a;
         for (View v : relojes) {
-            v.setTranslationY(subida.v * 0.45f);
-            v.setScaleX(1 - 0.14f * a);
-            v.setScaleY(1 - 0.14f * a);
-            if (tapado > 0 || relojEscondido) v.setAlpha(1 - tapado);
+            // setAnimationMatrix se suma encima de la posicion de One UI, sin reemplazarla
+            if (Math.abs(dy) < 0.5f && s > 0.999f) {
+                v.setAnimationMatrix(null);
+            } else {
+                Matrix m = new Matrix();
+                m.setScale(s, s, v.getWidth() / 2f, v.getHeight() / 2f);
+                m.postTranslate(0, dy);
+                v.setAnimationMatrix(m);
+            }
+            v.setTransitionAlpha(1 - tapado);
         }
-        relojEscondido = tapado > 0;
         PlayerCard card = PlayerCard.actual();
         if (card != null) card.pintar();
+    }
+
+    private static void soltarRelojes() {
+        for (View v : relojes) {
+            v.setAnimationMatrix(null);
+            v.setTransitionAlpha(1);
+        }
+        relojes.clear();
+    }
+
+    /** Todo vuelve a su sitio (al desbloquear o apagar la pantalla). */
+    static void reiniciar() {
+        activo = false;
+        if (subida.v != 0 || subida.meta != 0) subida.fijar(0);
     }
 
     private static void tocar(View raiz, MotionEvent e) {
@@ -106,7 +152,7 @@ class Deslizar {
     }
 
     private static void buscarRelojes(View raiz) {
-        relojes.clear();
+        soltarRelojes();
         StringBuilder nombres = new StringBuilder();
         buscar(raiz, raiz.getHeight(), nombres);
         if (!nombres.toString().equals(reportado)) {

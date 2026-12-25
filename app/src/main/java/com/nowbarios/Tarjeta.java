@@ -22,7 +22,7 @@ class Tarjeta extends LinearLayout {
     private final Paint borde = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float radio, d;
     private float x0, y0;
-    private boolean deslizando;
+    private boolean deslizando, oscuro;
     private VelocityTracker velocidad;
 
     Tarjeta(Context c) {
@@ -35,10 +35,21 @@ class Tarjeta extends LinearLayout {
         borde.setStrokeWidth(1.4f * d);
     }
 
+    void setOscuro(boolean si) {
+        oscuro = si;
+        pintarBorde(getWidth(), getHeight());
+        invalidate();
+    }
+
     @Override
     protected void onSizeChanged(int w, int h, int ow, int oh) {
+        pintarBorde(w, h);
+    }
+
+    private void pintarBorde(int w, int h) {
         borde.setShader(new LinearGradient(0, 0, w, h,
-                new int[]{0xF2FFFFFF, 0x26FFFFFF, 0x1AFFFFFF, 0xBFFFFFFF},
+                oscuro ? new int[]{0x66FFFFFF, 0x14FFFFFF, 0x0DFFFFFF, 0x40FFFFFF}
+                        : new int[]{0xF2FFFFFF, 0x26FFFFFF, 0x1AFFFFFF, 0xBFFFFFFF},
                 new float[]{0, 0.3f, 0.7f, 1}, Shader.TileMode.CLAMP));
     }
 

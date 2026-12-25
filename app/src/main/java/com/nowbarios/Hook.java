@@ -32,6 +32,7 @@ public class Hook implements IXposedHookLoadPackage {
             }
         });
         Deslizar.enganchar(lpparam.classLoader);
+        Deslizar.engancharDesbloqueo(lpparam.classLoader);
         XposedBridge.log("NowBarIOS: cargado");
     }
 

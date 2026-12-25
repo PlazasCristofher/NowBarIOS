@@ -32,6 +32,11 @@ class IconButton extends View {
         setClickable(true);
     }
 
+    void setColor(int color) {
+        paint.setColor(color);
+        invalidate();
+    }
+
     void setTipo(int t) {
         if (t == tipo) return;
         tipoAntes = tipo;
@@ -72,7 +77,8 @@ class IconButton extends View {
         float lado = Math.min(getWidth(), getHeight());
         float s = lado * (tipo == SALIDA ? 0.6f : 0.62f);
         if (brillo.v > 0.01f) {
-            halo.setColor((int) (Math.min(1, brillo.v) * 26) << 24);
+            int tinta = paint.getColor() & 0x00FFFFFF; // halo del mismo tono del icono
+            halo.setColor((int) (Math.min(1, brillo.v) * 30) << 24 | tinta);
             canvas.drawCircle(x, y, lado / 2f, halo);
         }
         paint.setPathEffect(new CornerPathEffect(s * 0.08f));
@@ -90,7 +96,8 @@ class IconButton extends View {
         int guardado = canvas.save();
         float e = 0.4f + 0.6f * f;
         canvas.scale(e, e, x, y);
-        paint.setAlpha((int) (255 * f));
+        int base = paint.getAlpha();
+        paint.setAlpha((int) (base * f));
         path.reset();
         if (cual == PLAY) {
             triangulo(x - s * 0.36f, y, s * 0.84f, s);
@@ -100,7 +107,7 @@ class IconButton extends View {
             path.addRoundRect(x + s * 0.09f, y - s / 2, x + s * 0.36f, y + s / 2, r, r, Path.Direction.CW);
         }
         canvas.drawPath(path, paint);
-        paint.setAlpha(255);
+        paint.setAlpha(base);
         canvas.restoreToCount(guardado);
     }
 
@@ -123,9 +130,10 @@ class IconButton extends View {
     private void flecha(Canvas canvas, float izq, float y, float w, float h, float e, int alfa) {
         path.reset();
         triangulo(izq, y, w * e, h * e);
-        paint.setAlpha(alfa);
+        int base = paint.getAlpha();
+        paint.setAlpha(base * alfa / 255);
         canvas.drawPath(path, paint);
-        paint.setAlpha(255);
+        paint.setAlpha(base);
     }
 
     private void salida(Canvas canvas, float x, float y, float s) {

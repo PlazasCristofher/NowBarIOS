@@ -5,6 +5,7 @@ import android.app.KeyguardManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Outline;
@@ -66,6 +67,9 @@ class PlayerCard extends FrameLayout {
     private Bitmap arteActual;
     private String cancionActual = "", descartada;
     private float alfaSistema = 1;
+    private long saliendoHasta;
+    private boolean oscuro;
+    private IconButton salida;
     private final List<View> ocultas = new ArrayList<>();
 
     private static PlayerCard instancia;
@@ -164,8 +168,18 @@ class PlayerCard extends FrameLayout {
         }
     };
 
+    /** El sistema avisa que ya esta desbloqueando: se quita en el acto. */
+    void saliendo(boolean si) {
+        saliendoHasta = si ? SystemClock.uptimeMillis() + 1500 : 0;
+        if (si) {
+            Deslizar.reiniciar();
+            mostrar(false);
+        }
+    }
+
     private boolean puedeVerse() {
         return ancla != null
+                && SystemClock.uptimeMillis() > saliendoHasta
                 && getContext().getSystemService(PowerManager.class).isInteractive()
                 && getContext().getSystemService(KeyguardManager.class).isKeyguardLocked()
                 && ancla.isShown() && ancla.getWindowVisibility() == VISIBLE;
@@ -186,6 +200,8 @@ class PlayerCard extends FrameLayout {
 
     private void revisar() {
         boolean puede = puedeVerse();
+        if (!puede) Deslizar.reiniciar();
+        else revisarTema();
         float alfa = puede ? alfaBloqueo() : 0;
         mostrar(puede && hayMusica && alfa > 0.02f);
         if (puede && alfa != alfaSistema) {
@@ -372,7 +388,7 @@ class PlayerCard extends FrameLayout {
         prev = new IconButton(c, IconButton.ANTERIOR);
         play = new IconButton(c, IconButton.PLAY);
         next = new IconButton(c, IconButton.SIGUIENTE);
-        IconButton salida = new IconButton(c, IconButton.SALIDA);
+        salida = new IconButton(c, IconButton.SALIDA);
         prev.setOnClickListener(v -> {
             if (control == null) return;
             prev.saltar();
@@ -415,6 +431,33 @@ class PlayerCard extends FrameLayout {
         addView(panel, lp);
     }
 
+    private void revisarTema() {
+        int modo = getContext().getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK;
+        boolean noche = modo == Configuration.UI_MODE_NIGHT_YES;
+        if (noche == oscuro) return;
+        oscuro = noche;
+        int fuerte = noche ? 0xFFFFFFFF : 0xFF111111;
+        int suave = noche ? 0x99FFFFFF : 0x80000000;
+        titulo.setTextColor(fuerte);
+        artista.setTextColor(suave);
+        transcurrido.setTextColor(suave);
+        restante.setTextColor(suave);
+        prev.setColor(fuerte);
+        play.setColor(fuerte);
+        next.setColor(fuerte);
+        salida.setColor(suave);
+        barra.setOscuro(noche);
+        panel.setOscuro(noche);
+        puntos.setColor(colorDe(arteActual));
+        if (vidrio != null) {
+            XposedHelpers.callMethod(vidrio, "setColor", noche ? 0x991C1C1E : 0x8CF6F6F8);
+            panel.invalidate();
+        } else {
+            panel.setBackgroundColor(noche ? 0xEB1C1C1E : 0xEBF2F2F4);
+        }
+    }
+
     private void alternarArte() {
         if (arteActual == null) return;
         expandida = !expandida;
@@ -433,7 +476,7 @@ class PlayerCard extends FrameLayout {
             Drawable d = (Drawable) XposedHelpers.callMethod(raiz, "createBackgroundBlurDrawable");
             XposedHelpers.callMethod(d, "setBlurRadius", dp(40));
             XposedHelpers.callMethod(d, "setCornerRadius", (float) dp(32));
-            XposedHelpers.callMethod(d, "setColor", 0x8CF6F6F8);
+            XposedHelpers.callMethod(d, "setColor", oscuro ? 0x991C1C1E : 0x8CF6F6F8);
             panel.setBackground(d);
             vidrio = d;
             pintar();
@@ -615,15 +658,16 @@ class PlayerCard extends FrameLayout {
     }
 
     /** Color promedio de la caratula, oscurecido, para la onda. */
-    private static int colorDe(Bitmap b) {
+    private int colorDe(Bitmap b) {
         try {
-            if (b == null) return 0x66000000;
+            if (b == null) return oscuro ? 0x99FFFFFF : 0x66000000;
             Bitmap copia = b.copy(Bitmap.Config.ARGB_8888, false);
             int c = Bitmap.createScaledBitmap(copia, 1, 1, true).getPixel(0, 0);
             float[] hsv = new float[3];
             Color.colorToHSV(c, hsv);
             hsv[1] = Math.min(1, hsv[1] * 1.3f);
-            hsv[2] = Math.min(hsv[2], 0.6f);
+            hsv[2] = oscuro ? Math.max(hsv[2], 0.85f) : Math.min(hsv[2], 0.6f);
+            if (oscuro) hsv[1] *= 0.6f;
             return Color.HSVToColor(hsv);
         } catch (Throwable t) {
             return 0x66000000;

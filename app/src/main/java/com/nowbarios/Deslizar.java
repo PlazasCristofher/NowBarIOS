@@ -1,9 +1,9 @@
 package com.nowbarios;
 
 import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.animation.OvershootInterpolator;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -13,11 +13,17 @@ import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 
-/** El reloj y la tarjeta siguen al dedo al deslizar en el bloqueo. */
+/** El reloj y la tarjeta siguen al dedo al deslizar y vuelven con un resorte. */
 class Deslizar {
+    /** Cuanto ha subido el dedo (cero o negativo). */
+    static final Resorte subida = new Resorte(0, 0.45f, 0.78f, v -> aplicar());
+    /** 0 a 1: la caratula en grande esconde el reloj. */
+    static float tapado;
+
     private static float inicio;
-    private static boolean activo, movido;
+    private static boolean activo, movido, relojEscondido;
     private static final List<View> relojes = new ArrayList<>();
+    private static VelocityTracker velocidad;
     private static String reportado = "";
 
     static void enganchar(ClassLoader cl) {
@@ -39,6 +45,32 @@ class Deslizar {
         }
     }
 
+    static float avance() {
+        PlayerCard card = PlayerCard.actual();
+        if (card == null) return 0;
+        float d = card.getResources().getDisplayMetrics().density;
+        return Math.max(0, Math.min(1, -subida.v / (360 * d)));
+    }
+
+    static void taparReloj(View raiz, float cuanto) {
+        if (relojes.isEmpty() && raiz != null && cuanto > 0) buscarRelojes(raiz);
+        tapado = cuanto;
+        aplicar();
+    }
+
+    private static void aplicar() {
+        float a = avance();
+        for (View v : relojes) {
+            v.setTranslationY(subida.v * 0.45f);
+            v.setScaleX(1 - 0.14f * a);
+            v.setScaleY(1 - 0.14f * a);
+            if (tapado > 0 || relojEscondido) v.setAlpha(1 - tapado);
+        }
+        relojEscondido = tapado > 0;
+        PlayerCard card = PlayerCard.actual();
+        if (card != null) card.pintar();
+    }
+
     private static void tocar(View raiz, MotionEvent e) {
         PlayerCard card = PlayerCard.actual();
         switch (e.getActionMasked()) {
@@ -46,32 +78,29 @@ class Deslizar {
                 inicio = e.getRawY();
                 movido = false;
                 activo = card != null && card.enBloqueo();
-                if (activo) buscarRelojes(raiz);
+                if (activo) {
+                    if (tapado == 0) buscarRelojes(raiz);
+                    velocidad = VelocityTracker.obtain();
+                    velocidad.addMovement(e);
+                }
                 break;
             case MotionEvent.ACTION_MOVE: {
                 if (!activo) return;
+                velocidad.addMovement(e);
                 float dy = Math.min(0, e.getRawY() - inicio);
                 if (!movido && dy > -12) return;
                 movido = true;
-                float avance = Math.min(1, -dy / (raiz.getHeight() * 0.4f));
-                for (View v : relojes) {
-                    v.animate().cancel();
-                    v.setTranslationY(dy * 0.45f);
-                    v.setScaleX(1 - 0.15f * avance);
-                    v.setScaleY(1 - 0.15f * avance);
-                }
-                card.arrastre(dy);
+                subida.fijar(dy);
                 break;
             }
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
-                if (!activo || !movido) return;
+                if (!activo) return;
                 activo = false;
-                for (View v : relojes) {
-                    v.animate().translationY(0).scaleX(1).scaleY(1).setDuration(420)
-                            .setInterpolator(new OvershootInterpolator(1.4f)).start();
+                if (movido) {
+                    velocidad.computeCurrentVelocity(1000);
+                    subida.lanzar(0, velocidad.getYVelocity());
                 }
-                card.soltar();
                 break;
         }
     }

@@ -6,8 +6,12 @@ import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
@@ -25,12 +29,20 @@ final class NowBar {
     /** las demas tarjetas de la Now Bar (modos, llamada, cronometro...) */
     private static final Map<View, Boolean> tarjetas = new WeakHashMap<>();
     private static boolean tactoEnganchado;
+    /** pila -> lista completa que Samsung le quiso poner */
+    private static final Map<View, List<Object>> listas = new WeakHashMap<>();
+    private static Method refrescarPila;
+    /** NowBarItem.getNowBarViewStyle() de la musica */
+    private static final int ESTILO_MUSICA = 1;
     private static String ultimoArbol = "";
     private static float bajoX, bajoY;
 
     static void revisarNueva(View v) {
         String n = v.getClass().getName();
-        if (n.endsWith(".NowBarCardStackView")) engancharTacto(v.getClass());
+        if (n.endsWith(".NowBarCardStackView") && !tactoEnganchado) {
+            engancharLista(v.getClass());
+            engancharTacto(v.getClass());
+        }
         if (n.startsWith("com.samsung.android.app.facewidget.presentation.NowBar")
                 && n.endsWith("CardView") && !n.endsWith(".NowBarMediaCardView")) {
             tarjetas.put(v, true);
@@ -157,8 +169,62 @@ final class NowBar {
         }
     }
 
+    /**
+     * La musica no entra en la pila de la Now Bar: esconder solo su tarjeta
+     * dejaba la pildora vacia dibujada encima de las demas.
+     */
+    private static void engancharLista(Class<?> pila) {
+        for (Method m : pila.getDeclaredMethods()) {
+            Class<?>[] p = m.getParameterTypes();
+            if (p.length != 1 || p[0] != CopyOnWriteArrayList.class
+                    || m.getReturnType() != void.class) continue;
+            m.setAccessible(true);
+            refrescarPila = m;
+            XposedBridge.hookMethod(m, new XC_MethodHook() {
+                @Override
+                @SuppressWarnings("unchecked")
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    List<Object> todas = (List<Object>) param.args[0];
+                    if (todas == null) return;
+                    listas.put((View) param.thisObject, new ArrayList<>(todas));
+                    if (!suprimida) return;
+                    CopyOnWriteArrayList<Object> sinMusica = new CopyOnWriteArrayList<>();
+                    for (Object item : todas) {
+                        if (!esMusica(item)) sinMusica.add(item);
+                    }
+                    param.args[0] = sinMusica;
+                }
+            });
+            XposedBridge.log("NowBarIOS: lista de la Now Bar enganchada (" + m.getName() + ")");
+            return;
+        }
+        XposedBridge.log("NowBarIOS: no encontre la lista de la Now Bar");
+    }
+
+    private static boolean esMusica(Object item) {
+        try {
+            return (Integer) XposedHelpers.callMethod(item, "getNowBarViewStyle") == ESTILO_MUSICA;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** Arma otra vez las pilas, con o sin la musica segun toque. */
+    private static void rearmar() {
+        if (refrescarPila == null) return;
+        for (Map.Entry<View, List<Object>> e : new ArrayList<>(listas.entrySet())) {
+            try {
+                refrescarPila.invoke(e.getKey(), new CopyOnWriteArrayList<>(e.getValue()));
+            } catch (Throwable t) {
+                XposedBridge.log(t);
+            }
+        }
+    }
+
     static void suprimir(boolean si) {
+        boolean cambio = si != suprimida;
         suprimida = si;
+        if (cambio) rearmar();
         for (View v : vistas.keySet()) aplicar(v);
     }
 

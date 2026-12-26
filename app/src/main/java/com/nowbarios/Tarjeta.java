@@ -30,9 +30,9 @@ class Tarjeta extends LinearLayout {
         setOrientation(VERTICAL);
         setWillNotDraw(false);
         d = c.getResources().getDisplayMetrics().density;
-        radio = 32 * d;
+        radio = 30 * d; // el mismo del recorte de la tarjeta
         borde.setStyle(Paint.Style.STROKE);
-        borde.setStrokeWidth(1.4f * d);
+        borde.setStrokeWidth(d);
     }
 
     void setOscuro(boolean si) {
@@ -48,8 +48,8 @@ class Tarjeta extends LinearLayout {
 
     private void pintarBorde(int w, int h) {
         borde.setShader(new LinearGradient(0, 0, w, h,
-                oscuro ? new int[]{0x66FFFFFF, 0x14FFFFFF, 0x0DFFFFFF, 0x40FFFFFF}
-                        : new int[]{0xF2FFFFFF, 0x26FFFFFF, 0x1AFFFFFF, 0xBFFFFFFF},
+                oscuro ? new int[]{0x4DFFFFFF, 0x14FFFFFF, 0x0FFFFFFF, 0x2EFFFFFF}
+                        : new int[]{0xB3FFFFFF, 0x33FFFFFF, 0x26FFFFFF, 0x80FFFFFF},
                 new float[]{0, 0.3f, 0.7f, 1}, Shader.TileMode.CLAMP));
     }
 
@@ -57,7 +57,7 @@ class Tarjeta extends LinearLayout {
     protected void dispatchDraw(Canvas canvas) {
         super.dispatchDraw(canvas);
         float m = borde.getStrokeWidth() / 2;
-        canvas.drawRoundRect(m, m, getWidth() - m, getHeight() - m, radio, radio, borde);
+        canvas.drawRoundRect(m, m, getWidth() - m, getHeight() - m, radio - m, radio - m, borde);
     }
 
     @Override

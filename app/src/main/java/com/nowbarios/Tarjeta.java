@@ -32,7 +32,7 @@ class Tarjeta extends LinearLayout {
         d = c.getResources().getDisplayMetrics().density;
         radio = 30 * d; // el mismo del recorte de la tarjeta
         borde.setStyle(Paint.Style.STROKE);
-        borde.setStrokeWidth(d);
+        borde.setStrokeWidth(1.4f * d);
     }
 
     void setOscuro(boolean si) {
@@ -48,8 +48,8 @@ class Tarjeta extends LinearLayout {
 
     private void pintarBorde(int w, int h) {
         borde.setShader(new LinearGradient(0, 0, w, h,
-                oscuro ? new int[]{0x4DFFFFFF, 0x14FFFFFF, 0x0FFFFFFF, 0x2EFFFFFF}
-                        : new int[]{0xB3FFFFFF, 0x33FFFFFF, 0x26FFFFFF, 0x80FFFFFF},
+                oscuro ? new int[]{0x66FFFFFF, 0x14FFFFFF, 0x0DFFFFFF, 0x40FFFFFF}
+                        : new int[]{0xF2FFFFFF, 0x26FFFFFF, 0x1AFFFFFF, 0xBFFFFFFF},
                 new float[]{0, 0.3f, 0.7f, 1}, Shader.TileMode.CLAMP));
     }
 

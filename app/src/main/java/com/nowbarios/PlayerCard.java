@@ -49,6 +49,9 @@ import de.robv.android.xposed.XposedHelpers;
 class PlayerCard extends FrameLayout {
 
     private static final int Y_BASE_DP = 116;   // altura de la tarjeta sobre el borde
+    /** altura elegida en los ajustes para cuando no hay pildora abajo */
+    static int altura = Y_BASE_DP;
+    private Resorte corre;
     private static final int VENTANA_DP = 780; // espacio libre para animar sin recortes
 
     private Tarjeta panel;
@@ -462,6 +465,17 @@ class PlayerCard extends FrameLayout {
             }
             if (ahora - quiereDesde < 200) si = false;
         }
+        // con una pildora de la Now Bar abajo se vuelve a la altura normal
+        float correr = 0;
+        if (regionTactil && altura != Y_BASE_DP
+                && !(altura < Y_BASE_DP && NowBar.hayPildora())) {
+            correr = dp(Y_BASE_DP - altura);
+        }
+        if (si && !yaVisible) corre.fijar(correr);
+        else if (si && corre.meta != correr) {
+            corre.ir(correr);
+            if (expandida) medirDestino();
+        }
         mostrar(si);
         if (si && (tapada != cediendo || !yaVisible)) {
             cediendo = tapada;
@@ -504,7 +518,7 @@ class PlayerCard extends FrameLayout {
         panel.setScaleX(escala);
         panel.setScaleY(escala);
         panel.setTranslationX(lado.v);
-        panel.setTranslationY((1 - a) * dp(56) + Deslizar.subida.v * 0.7f + c * dp(36));
+        panel.setTranslationY((1 - a) * dp(56) + Deslizar.subida.v * 0.7f + c * dp(36) + corre.v);
         if (vidrio != null) vidrio.setAlpha((int) (255 * alfa));
         // al moverse la tarjeta, el pedazo de fondo que muestra cambia
         else if (capturado != null) panel.invalidate();
@@ -519,7 +533,7 @@ class PlayerCard extends FrameLayout {
         float reloj = Deslizar.fondoReloj(ancla.getRootView());
         reloj = Math.max(pantalla * 0.18f, Math.min(pantalla * 0.3f, reloj));
         float arriba = reloj - yo[1] + dp(18);
-        float abajo = panel.getTop() - dp(18);
+        float abajo = panel.getTop() + corre.meta - dp(18);
         int tam = (int) Math.max(dp(120), Math.min(getWidth() - dp(56), abajo - arriba));
         destinoX = getWidth() / 2f;
         destinoY = (arriba + abajo) / 2f;
@@ -586,6 +600,7 @@ class PlayerCard extends FrameLayout {
         prensa = new Resorte(1, 0.35f, 0.62f, v -> pintar());
         lado = new Resorte(0, 0.42f, 0.86f, v -> pintar());
         cede = new Resorte(0, 0.24f, 1f, v -> pintar());
+        corre = new Resorte(0, 0.45f, 0.9f, v -> pintar());
         expandir = new Resorte(0, 0.5f, 0.82f, v -> moverArte());
         arte = new Resorte(1, 0.45f, 0.6f, v -> moverArte());
 

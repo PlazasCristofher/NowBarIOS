@@ -95,6 +95,19 @@ final class NowBar {
         return false;
     }
 
+    /** Hay alguna tarjeta del sistema en la Now Bar, abierta o cerrada? */
+    static boolean hayPildora() {
+        for (View v : tarjetas.keySet()) {
+            if (!v.isAttachedToWindow() || !v.isShown()) continue;
+            try {
+                View caja = (View) XposedHelpers.callMethod(v, "getCardViewContainer");
+                if (caja != null && caja.isShown() && caja.getHeight() > 0
+                        && caja.getAlpha() > 0.1f && v.getAlpha() > 0.1f) return true;
+            } catch (Throwable ignorada) { }
+        }
+        return false;
+    }
+
     /** La marca "expandida" de Samsung cambia apenas empieza la animacion. */
     private static boolean abierta(View v) {
         for (Class<?> c = v.getClass(); c != null; c = c.getSuperclass()) {

@@ -17,6 +17,7 @@ public class Hook implements IXposedHookLoadPackage {
         if (!"com.android.systemui".equals(lpparam.packageName)) return;
 
         XSharedPreferences p = new XSharedPreferences("com.nowbarios", Ajustes.ARCHIVO);
+        PlayerCard.altura = p.getInt(Ajustes.ALTURA, PlayerCard.altura);
         if (p.getBoolean(Ajustes.BLOQUEO, true)) bloqueo(lpparam);
         if (p.getBoolean(Ajustes.NOTIFICACIONES, true)) {
             XposedHelpers.findAndHookMethod(View.class, "onAttachedToWindow", new XC_MethodHook() {

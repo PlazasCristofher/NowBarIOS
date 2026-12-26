@@ -418,7 +418,9 @@ class PlayerCard extends FrameLayout {
             limite = pos[1] + panel.getBottom() - dp(4);
         }
         // el bloqueo se esta desvaneciendo y no es por el gesto de desbloquear
-        if (!puede) tapado = false;
+        // con el CC abierto One UI oculta el bloqueo un momento: eso no borra la marca
+        if (!bloqueado) tapado = false;
+        else if (!puede) tapado = true;
         else if (bajando || (alfa < 0.9f && alfa < alfaAnterior - 0.001f
                 && Deslizar.avance() < 0.02f)) tapado = true;
         alfaAnterior = puede ? alfa : 1;
@@ -426,7 +428,10 @@ class PlayerCard extends FrameLayout {
             // la animacion de One UI rebota: un pico no basta, tiene que quedarse
             long ahora = SystemClock.uptimeMillis();
             if (alfa < 0.97f || bajando) completoDesde = 0;
-            else if (completoDesde == 0) completoDesde = ahora;
+            else if (completoDesde == 0) {
+                completoDesde = ahora;
+                postDelayed(this::revisar, 240); // sin esperar al siguiente tick
+            }
             else if (ahora - completoDesde > 220) tapado = false;
         }
         boolean si = puede && hayMusica && alfa > 0.02f && !tapado && !bajando && !tapadaPorSalida();

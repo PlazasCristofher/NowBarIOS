@@ -27,6 +27,7 @@ class Deslizar {
     private static String reportado = "";
 
     static void enganchar(ClassLoader cl) {
+        engancharBarra(cl);
         try {
             XposedHelpers.findAndHookMethod(
                     "com.android.systemui.shade.NotificationShadeWindowView", cl,
@@ -35,6 +36,49 @@ class Deslizar {
                         protected void beforeHookedMethod(MethodHookParam param) {
                             try {
                                 tocar((View) param.thisObject, (MotionEvent) param.args[0]);
+                            } catch (Throwable t) {
+                                XposedBridge.log(t);
+                            }
+                        }
+                    });
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
+    }
+
+    /**
+     * El CC se baja casi siempre desde la barra de estado, que es otra ventana:
+     * esos toques no pasan por la del bloqueo.
+     */
+    private static void engancharBarra(ClassLoader cl) {
+        try {
+            XposedHelpers.findAndHookMethod(
+                    "com.android.systemui.statusbar.window.StatusBarWindowView", cl,
+                    "dispatchTouchEvent", MotionEvent.class, new XC_MethodHook() {
+                        private float desde;
+                        private boolean avisado;
+
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam param) {
+                            try {
+                                PlayerCard card = PlayerCard.actual();
+                                if (card == null) return;
+                                MotionEvent e = (MotionEvent) param.args[0];
+                                int que = e.getActionMasked();
+                                if (que == MotionEvent.ACTION_DOWN) {
+                                    desde = e.getRawY();
+                                    avisado = false;
+                                } else if (que == MotionEvent.ACTION_MOVE) {
+                                    // apenas el dedo empieza a bajar (un toque quieto no cuenta)
+                                    if (!avisado && e.getRawY() - desde > 3 && card.enBloqueo()) {
+                                        avisado = true;
+                                        card.bajando(true);
+                                    }
+                                } else if (avisado && (que == MotionEvent.ACTION_UP
+                                        || que == MotionEvent.ACTION_CANCEL)) {
+                                    avisado = false;
+                                    card.bajando(false);
+                                }
                             } catch (Throwable t) {
                                 XposedBridge.log(t);
                             }
@@ -154,7 +198,7 @@ class Deslizar {
                 if (!activo) return;
                 velocidad.addMovement(e);
                 float bajo = e.getRawY() - inicio;
-                float umbral = 10 * raiz.getResources().getDisplayMetrics().density;
+                float umbral = 4 * raiz.getResources().getDisplayMetrics().density;
                 if (!movido && bajo > umbral && bajo > Math.abs(e.getRawX() - inicioX)) {
                     card.bajando(true);
                 }

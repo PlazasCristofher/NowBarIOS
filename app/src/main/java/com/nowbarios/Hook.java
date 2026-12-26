@@ -5,6 +5,7 @@ import android.widget.FrameLayout;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XSharedPreferences;
 import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 import de.robv.android.xposed.callbacks.XC_LoadPackage.LoadPackageParam;
@@ -15,6 +16,20 @@ public class Hook implements IXposedHookLoadPackage {
     public void handleLoadPackage(LoadPackageParam lpparam) {
         if (!"com.android.systemui".equals(lpparam.packageName)) return;
 
+        XSharedPreferences p = new XSharedPreferences("com.nowbarios", Ajustes.ARCHIVO);
+        if (p.getBoolean(Ajustes.BLOQUEO, true)) bloqueo(lpparam);
+        if (p.getBoolean(Ajustes.NOTIFICACIONES, true)) {
+            XposedHelpers.findAndHookMethod(View.class, "onAttachedToWindow", new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    NotiCard.revisar((View) param.thisObject);
+                }
+            });
+        }
+        XposedBridge.log("NowBarIOS: cargado");
+    }
+
+    private void bloqueo(LoadPackageParam lpparam) {
         // La capa de accesos directos del bloqueo ocupa toda la pantalla y
         // solo se ve en la pantalla de bloqueo: ahi colgamos la tarjeta.
         XposedHelpers.findAndHookMethod(View.class, "onAttachedToWindow", new XC_MethodHook() {
@@ -35,7 +50,6 @@ public class Hook implements IXposedHookLoadPackage {
         Deslizar.enganchar(lpparam.classLoader);
         Deslizar.engancharDesbloqueo(lpparam.classLoader);
         Deslizar.engancharDialogos();
-        XposedBridge.log("NowBarIOS: cargado");
     }
 
     private static boolean esContenedor(View v) {

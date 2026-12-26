@@ -431,9 +431,12 @@ class PlayerCard extends FrameLayout {
             if (alfa < 0.97f || bajando) completoDesde = 0;
             else if (completoDesde == 0) {
                 completoDesde = ahora;
-                postDelayed(this::revisar, 240); // sin esperar al siguiente tick
+                postDelayed(this::revisar, 210); // sin esperar al siguiente tick
             }
-            else if (ahora - completoDesde > 220) tapado = false;
+            else if (ahora - completoDesde >= 200) {
+                tapado = false;
+                quiereDesde = completoDesde; // ese rato ya cuenta, no se espera dos veces
+            }
         }
         boolean si = puede && hayMusica && alfa > 0.02f && !tapado && !bajando && !tapadaPorSalida();
         if (si && trasBajar) {
@@ -455,9 +458,9 @@ class PlayerCard extends FrameLayout {
             long ahora = SystemClock.uptimeMillis();
             if (quiereDesde == 0) {
                 quiereDesde = ahora;
-                postDelayed(this::revisar, 270);
+                postDelayed(this::revisar, 210);
             }
-            if (ahora - quiereDesde < 250) si = false;
+            if (ahora - quiereDesde < 200) si = false;
         }
         mostrar(si);
         if (si && (tapada != cediendo || !yaVisible)) {

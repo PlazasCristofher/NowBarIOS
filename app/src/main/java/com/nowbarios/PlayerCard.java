@@ -113,6 +113,10 @@ class PlayerCard extends FrameLayout {
     private Drawable vidrioTotal;
     private long refrescado;
     private float limite;
+    // algo tapo el bloqueo (CC, panel): no volver hasta que este quieto y completo
+    private boolean tapado;
+    private float alfaAnterior = 1;
+    private long completoDesde;
     private long ultimoDato;
     View ancla;
     private final ViewTreeObserver.OnPreDrawListener alDibujar = () -> {
@@ -413,7 +417,19 @@ class PlayerCard extends FrameLayout {
             getLocationOnScreen(pos);
             limite = pos[1] + panel.getBottom() - dp(4);
         }
-        boolean si = puede && hayMusica && alfa > 0.02f && !bajando && !tapadaPorSalida();
+        // el bloqueo se esta desvaneciendo y no es por el gesto de desbloquear
+        if (!puede) tapado = false;
+        else if (bajando || (alfa < 0.9f && alfa < alfaAnterior - 0.001f
+                && Deslizar.avance() < 0.02f)) tapado = true;
+        alfaAnterior = puede ? alfa : 1;
+        if (tapado) {
+            // la animacion de One UI rebota: un pico no basta, tiene que quedarse
+            long ahora = SystemClock.uptimeMillis();
+            if (alfa < 0.97f || bajando) completoDesde = 0;
+            else if (completoDesde == 0) completoDesde = ahora;
+            else if (ahora - completoDesde > 220) tapado = false;
+        }
+        boolean si = puede && hayMusica && alfa > 0.02f && !tapado && !bajando && !tapadaPorSalida();
         if (si && trasBajar) {
             // despues del gesto solo vuelve si el bloqueo quedo completo otra vez
             si = alfa > 0.9f && SystemClock.uptimeMillis() > esperaHasta;

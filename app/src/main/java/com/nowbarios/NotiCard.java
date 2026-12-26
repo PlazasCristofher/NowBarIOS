@@ -49,7 +49,7 @@ class NotiCard extends LinearLayout {
     private Bitmap arte;
     private boolean oscuro, reportado;
     private int tinte;
-    private long claveFondo;
+    private long claveFondo, refrescado;
 
     static void revisar(View v) {
         if (!(v instanceof FrameLayout) || v.getId() == View.NO_ID) return;
@@ -171,17 +171,6 @@ class NotiCard extends LinearLayout {
         setVisibility(INVISIBLE); // hasta saber que cancion es
     }
 
-    // Mientras estemos visibles, lo de Samsung queda transparente
-    private final ViewTreeObserver.OnPreDrawListener antes = () -> {
-        boolean nuestro = getVisibility() == VISIBLE;
-        if (nuestro) fondo();
-        for (int i = 0; i < cuadro.getChildCount(); i++) {
-            View h = cuadro.getChildAt(i);
-            if (h != this) h.setTransitionAlpha(nuestro ? 0 : 1);
-        }
-        return true;
-    };
-
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
@@ -195,6 +184,23 @@ class NotiCard extends LinearLayout {
             }
             postDelayed(this, cuadro.isShown() ? 300 : 800);
         }
+    };
+
+    // Mientras estemos visibles, lo de Samsung queda transparente
+    private final ViewTreeObserver.OnPreDrawListener antes = () -> {
+        boolean nuestro = getVisibility() == VISIBLE;
+        if (nuestro) fondo();
+        // recien abierto el panel: actualizar ya, sin esperar el tick
+        if (SystemClock.uptimeMillis() - refrescado > 400) {
+            refrescado = SystemClock.uptimeMillis();
+            removeCallbacks(tick);
+            post(tick);
+        }
+        for (int i = 0; i < cuadro.getChildCount(); i++) {
+            View h = cuadro.getChildAt(i);
+            if (h != this) h.setTransitionAlpha(nuestro ? 0 : 1);
+        }
+        return true;
     };
 
     @Override
@@ -312,6 +318,7 @@ class NotiCard extends LinearLayout {
     }
 
     private void actualizar() {
+        refrescado = SystemClock.uptimeMillis();
         control = buscar();
         MediaMetadata md = control == null ? null : control.getMetadata();
         PlaybackState estado = control == null ? null : control.getPlaybackState();

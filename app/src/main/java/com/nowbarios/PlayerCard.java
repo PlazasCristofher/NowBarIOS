@@ -4,6 +4,8 @@ import android.app.ActivityOptions;
 import android.app.KeyguardManager;
 import android.app.PendingIntent;
 import android.content.Context;
+import android.content.IntentFilter;
+import android.content.BroadcastReceiver;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
@@ -105,9 +107,14 @@ class PlayerCard extends FrameLayout {
     private final List<View> ocultas = new ArrayList<>();
 
     private static PlayerCard instancia;
+    private View fondoTotal;
+    private FondoCapturado imagenTotal;
+    private long refrescado;
     View ancla;
     private final ViewTreeObserver.OnPreDrawListener alDibujar = () -> {
         revisar();
+        // al volver a encender, la barra se pone al dia en el primer cuadro
+        if (SystemClock.uptimeMillis() - refrescado > 400) refrescar();
         return true;
     };
 
@@ -123,6 +130,15 @@ class PlayerCard extends FrameLayout {
         card.setVisibility(GONE);
         c.getSystemService(WindowManager.class).addView(card, card.parametros());
         instancia = card;
+        IntentFilter pantalla = new IntentFilter(Intent.ACTION_SCREEN_ON);
+        pantalla.addAction(Intent.ACTION_SCREEN_OFF);
+        c.registerReceiver(new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context x, Intent i) {
+                card.refrescar();
+                card.marcar();
+            }
+        }, pantalla);
         card.seguir(ancla);
         XposedBridge.log("NowBarIOS: ventana creada");
     }
@@ -140,6 +156,46 @@ class PlayerCard extends FrameLayout {
         p.windowAnimations = 0;
         p.setTitle("NowBarIOS");
         return p;
+    }
+
+    /** Posicion actual de la cancion, sin esperar al siguiente tick. */
+    private void refrescar() {
+        refrescado = SystemClock.uptimeMillis();
+        if (control == null || !hayMusica) return;
+        PlaybackState ahora = control.getPlaybackState();
+        if (ahora != null) estado = ahora;
+        progreso();
+    }
+
+    /**
+     * El fondo difuminado del modo expandido. Va dentro de la ventana del
+     * bloqueo, por detras de todo, para que el reloj quede encima.
+     */
+    private void ponerFondoTotal(float alfa) {
+        if (alfa < 0.01f) {
+            if (fondoTotal != null) fondoTotal.setVisibility(GONE);
+            return;
+        }
+        if (ancla == null || !(ancla.getRootView() instanceof ViewGroup)) return;
+        ViewGroup raiz = (ViewGroup) ancla.getRootView();
+        if (fondoTotal == null) {
+            fondoTotal = new View(raiz.getContext());
+            imagenTotal = new FondoCapturado(fondoTotal, 9);
+            imagenTotal.setTinte(0x26000000);
+            fondoTotal.setBackground(imagenTotal);
+        }
+        if (fondoTotal.getParent() != raiz) {
+            if (fondoTotal.getParent() != null) ((ViewGroup) fondoTotal.getParent()).removeView(fondoTotal);
+            raiz.addView(fondoTotal, 0, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        if (fondoTotal.getVisibility() != VISIBLE) {
+            // sin imagen no se muestra nada: se queda el fondo normal
+            if (fondoTotal.getDisplay() != null && !imagenTotal.capturar()) return;
+            fondoTotal.setVisibility(VISIBLE);
+        }
+        if (fondoTotal.getDisplay() != null) imagenTotal.capturar();
+        fondoTotal.setAlpha(alfa);
     }
 
     private void seguir(View nueva) {
@@ -328,7 +384,11 @@ class PlayerCard extends FrameLayout {
     }
 
     private void mostrar(boolean si) {
-        if (si && !visible) ponerBlurCapturado();
+        if (si && !visible) {
+            ponerBlurCapturado();
+            refrescar();
+        }
+        if (!si) ponerFondoTotal(0);
         if (si == visible) return;
         visible = si;
         if (si) {
@@ -360,6 +420,7 @@ class PlayerCard extends FrameLayout {
         // al moverse la tarjeta, el pedazo de fondo que muestra cambia
         else if (capturado != null) panel.invalidate();
         moverArte();
+        ponerFondoTotal(Math.max(0, Math.min(1, expandir.v)) * alfa);
     }
 
     /** Donde va la caratula grande: centrada entre el reloj y la tarjeta. */

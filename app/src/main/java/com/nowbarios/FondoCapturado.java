@@ -30,7 +30,14 @@ class FondoCapturado extends Drawable {
     private Bitmap borroso;
     private int idFondo = Integer.MIN_VALUE, tinte, anchoPantalla, altoPantalla;
 
+    private final int radio;
+
     FondoCapturado(View vista) {
+        this(vista, 5);
+    }
+
+    FondoCapturado(View vista, int radio) {
+        this.radio = radio;
         this.vista = vista;
         ColorMatrix m = new ColorMatrix();
         m.setSaturation(1.35f);
@@ -68,7 +75,7 @@ class FondoCapturado extends Drawable {
             d.setBounds((an - fw) / 2, (al - fh) / 2, (an + fw) / 2, (al + fh) / 2);
             d.draw(new Canvas(b));
             d.setBounds(antes);
-            difuminar(b, 5, 3);
+            difuminar(b, radio, 3);
             borroso = b;
             idFondo = id;
             invalidateSelf();

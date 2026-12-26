@@ -44,6 +44,7 @@ class NotiCard extends LinearLayout {
     private long duracion;
     private Bitmap arte;
     private boolean oscuro, reportado;
+    private int colorFondo;
 
     static void revisar(View v) {
         if (!(v instanceof FrameLayout) || v.getId() == View.NO_ID) return;
@@ -168,6 +169,7 @@ class NotiCard extends LinearLayout {
     // Mientras estemos visibles, lo de Samsung queda transparente
     private final ViewTreeObserver.OnPreDrawListener antes = () -> {
         boolean nuestro = getVisibility() == VISIBLE;
+        if (nuestro) fondo();
         for (int i = 0; i < cuadro.getChildCount(); i++) {
             View h = cuadro.getChildAt(i);
             if (h != this) h.setTransitionAlpha(nuestro ? 0 : 1);
@@ -214,8 +216,7 @@ class NotiCard extends LinearLayout {
     private void colores() {
         oscuro = (getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        // solo translucido: el desenfoque lo pone el panel
-        setBackgroundColor(oscuro ? 0x55000000 : 0x80FFFFFF);
+        fondo();
         int fuerte = oscuro ? 0xFFFFFFFF : 0xFF111111;
         int suave = oscuro ? 0x99FFFFFF : 0x80000000;
         titulo.setTextColor(fuerte);
@@ -227,6 +228,33 @@ class NotiCard extends LinearLayout {
         next.setColor(fuerte);
         salida.setColor(suave);
         barra.setOscuro(oscuro);
+    }
+
+    /**
+     * En el panel: solo translucido, el desenfoque lo pone el panel.
+     * En la ventana que sale de la barra de estado: solido.
+     */
+    private void fondo() {
+        int color = enPanel()
+                ? (oscuro ? 0x55000000 : 0x80FFFFFF)
+                : (oscuro ? 0xFF1C1C1E : 0xFFF2F2F7);
+        if (color != colorFondo) {
+            colorFondo = color;
+            setBackgroundColor(color);
+        }
+    }
+
+    /** El panel esta abierto si se ve su encabezado con la hora. */
+    private boolean enPanel() {
+        int id = getResources().getIdentifier("header_clock", "id", "com.android.systemui");
+        View v = getRootView().findViewById(id);
+        if (v == null || !v.isShown()) return false;
+        float alfa = 1;
+        while (v != null) {
+            alfa *= v.getAlpha() * v.getTransitionAlpha();
+            v = v.getParent() instanceof View ? (View) v.getParent() : null;
+        }
+        return alfa > 0.05f;
     }
 
     private View deSamsung(String nombre) {

@@ -20,6 +20,7 @@ import android.media.session.PlaybackState;
 import android.os.Build;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -328,6 +329,7 @@ class PlayerCard extends FrameLayout {
     }
 
     private void mostrar(boolean si) {
+        if (si && !visible) ponerBlurNowBar();
         if (si == visible) return;
         visible = si;
         if (si) {
@@ -616,6 +618,7 @@ class PlayerCard extends FrameLayout {
         } else {
             panel.setBackgroundColor(noche ? 0xEB1C1C1E : 0xEBF2F2F4);
         }
+        ponerBlurNowBar();
     }
 
     private void alternarArte() {
@@ -643,6 +646,37 @@ class PlayerCard extends FrameLayout {
             pintar();
         } catch (Throwable t) {
             XposedBridge.log(t);
+        }
+    }
+
+    private boolean blurSamsung;
+
+    /**
+     * El mismo blur de la Now Bar. Samsung decide si es en vivo o capturado
+     * segun el telefono; lo que ya pintaba la tarjeta queda encima.
+     */
+    private void ponerBlurNowBar() {
+        try {
+            Object info = null;
+            // con ahorro de bateria minimo la Now Bar tampoco usa blur
+            if (Settings.System.getInt(getContext().getContentResolver(), "minimal_battery_use", 0) != 1) {
+                Object b = XposedHelpers.newInstance(XposedHelpers.findClass(
+                        "android.view.SemBlurInfo$Builder", null), 0);
+                XposedHelpers.callMethod(b, "setColorCurvePreset", oscuro ? 114 : 125);
+                XposedHelpers.callMethod(b, "setBackgroundCornerRadius", (float) dp(30));
+                info = XposedHelpers.callMethod(b, "build");
+            }
+            XposedHelpers.callMethod(panel, "semSetBlurInfo", info);
+            blurSamsung = info != null;
+        } catch (Throwable t) {
+            blurSamsung = false;
+            XposedBridge.log(t);
+        }
+        // sin vidrio propio, el color casi opaco taparia el blur
+        if (vidrio == null) {
+            panel.setBackgroundColor(blurSamsung
+                    ? (oscuro ? 0x661C1C1E : 0x59F6F6F8)
+                    : (oscuro ? 0xEB1C1C1E : 0xEBF2F2F4));
         }
     }
 

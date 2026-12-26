@@ -20,7 +20,6 @@ import android.media.session.PlaybackState;
 import android.os.Build;
 import android.os.PowerManager;
 import android.os.SystemClock;
-import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -329,7 +328,7 @@ class PlayerCard extends FrameLayout {
     }
 
     private void mostrar(boolean si) {
-        if (si && !visible) ponerBlurNowBar();
+        if (si && !visible) ponerBlurCapturado();
         if (si == visible) return;
         visible = si;
         if (si) {
@@ -358,6 +357,8 @@ class PlayerCard extends FrameLayout {
         panel.setTranslationX(lado.v);
         panel.setTranslationY((1 - a) * dp(56) + Deslizar.subida.v * 0.7f);
         if (vidrio != null) vidrio.setAlpha((int) (255 * alfa));
+        // al moverse la tarjeta, el pedazo de fondo que muestra cambia
+        else if (capturado != null) panel.invalidate();
         moverArte();
     }
 
@@ -618,7 +619,7 @@ class PlayerCard extends FrameLayout {
         } else {
             panel.setBackgroundColor(noche ? 0xEB1C1C1E : 0xEBF2F2F4);
         }
-        ponerBlurNowBar();
+        ponerBlurCapturado();
     }
 
     private void alternarArte() {
@@ -649,34 +650,20 @@ class PlayerCard extends FrameLayout {
         }
     }
 
-    private boolean blurSamsung;
+    private FondoCapturado capturado;
 
     /**
-     * El mismo blur de la Now Bar. Samsung decide si es en vivo o capturado
-     * segun el telefono; lo que ya pintaba la tarjeta queda encima.
+     * Sin live blur (vidrio) la tarjeta usa el fondo de bloqueo ya difuminado.
+     * Si no se puede leer, queda el color casi opaco de siempre.
      */
-    private void ponerBlurNowBar() {
-        try {
-            Object info = null;
-            // con ahorro de bateria minimo la Now Bar tampoco usa blur
-            if (Settings.System.getInt(getContext().getContentResolver(), "minimal_battery_use", 0) != 1) {
-                Object b = XposedHelpers.newInstance(XposedHelpers.findClass(
-                        "android.view.SemBlurInfo$Builder", null), 0);
-                XposedHelpers.callMethod(b, "setColorCurvePreset", oscuro ? 114 : 125);
-                XposedHelpers.callMethod(b, "setBackgroundCornerRadius", (float) dp(30));
-                info = XposedHelpers.callMethod(b, "build");
-            }
-            XposedHelpers.callMethod(panel, "semSetBlurInfo", info);
-            blurSamsung = info != null;
-        } catch (Throwable t) {
-            blurSamsung = false;
-            XposedBridge.log(t);
-        }
-        // sin vidrio propio, el color casi opaco taparia el blur
-        if (vidrio == null) {
-            panel.setBackgroundColor(blurSamsung
-                    ? (oscuro ? 0x661C1C1E : 0x59F6F6F8)
-                    : (oscuro ? 0xEB1C1C1E : 0xEBF2F2F4));
+    private void ponerBlurCapturado() {
+        if (vidrio != null || getDisplay() == null) return;
+        if (capturado == null) capturado = new FondoCapturado(panel);
+        if (capturado.capturar()) {
+            capturado.setTinte(oscuro ? 0x801C1C1E : 0x73F6F6F8);
+            if (panel.getBackground() != capturado) panel.setBackground(capturado);
+        } else {
+            panel.setBackgroundColor(oscuro ? 0xEB1C1C1E : 0xEBF2F2F4);
         }
     }
 

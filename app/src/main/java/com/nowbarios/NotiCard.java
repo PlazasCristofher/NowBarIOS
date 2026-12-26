@@ -5,6 +5,10 @@ import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Outline;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
@@ -44,7 +48,8 @@ class NotiCard extends LinearLayout {
     private long duracion;
     private Bitmap arte;
     private boolean oscuro, reportado;
-    private int colorFondo;
+    private int tinte;
+    private long claveFondo;
 
     static void revisar(View v) {
         if (!(v instanceof FrameLayout) || v.getId() == View.NO_ID) return;
@@ -232,16 +237,27 @@ class NotiCard extends LinearLayout {
 
     /**
      * En el panel: solo translucido, el desenfoque lo pone el panel.
-     * En la ventana que sale de la barra de estado: solido.
+     * En la ventana que sale de la barra de estado: opaco, con un degradado del
+     * color de la caratula en la esquina superior izquierda.
      */
     private void fondo() {
-        int color = enPanel()
-                ? (oscuro ? 0x55000000 : 0x80FFFFFF)
+        boolean panel = enPanel();
+        int base = panel ? (oscuro ? 0x55000000 : 0x80FFFFFF)
                 : (oscuro ? 0xFF1C1C1E : 0xFFF2F2F7);
-        if (color != colorFondo) {
-            colorFondo = color;
-            setBackgroundColor(color);
+        int color = panel ? 0 : tinte & 0x00FFFFFF;
+        long clave = ((long) base << 32) | color;
+        if (clave == claveFondo) return;
+        claveFondo = clave;
+        if (panel || tinte == 0) {
+            setBackgroundColor(base);
+            return;
         }
+        GradientDrawable luz = new GradientDrawable();
+        luz.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        luz.setGradientCenter(0, 0);
+        luz.setGradientRadius(dp(300));
+        luz.setColors(new int[]{(oscuro ? 0x73000000 : 0x59000000) | color, color});
+        setBackground(new LayerDrawable(new Drawable[]{new ColorDrawable(base), luz}));
     }
 
     /** El panel esta abierto si se ve su encabezado con la hora. */
@@ -319,6 +335,7 @@ class NotiCard extends LinearLayout {
         if (b == null ? arte != null : arte == null || !b.sameAs(arte)) {
             arte = b;
             caratula.setImageBitmap(b);
+            tinte = b == null ? 0 : colorDe(b);
             puntos.setColor(colorDe(b));
         }
 

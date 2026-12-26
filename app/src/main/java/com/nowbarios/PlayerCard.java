@@ -420,7 +420,6 @@ class PlayerCard extends FrameLayout {
         // al moverse la tarjeta, el pedazo de fondo que muestra cambia
         else if (capturado != null) panel.invalidate();
         moverArte();
-        ponerFondoTotal(Math.max(0, Math.min(1, expandir.v)) * alfa);
     }
 
     /** Donde va la caratula grande: centrada entre el reloj y la tarjeta. */
@@ -444,6 +443,8 @@ class PlayerCard extends FrameLayout {
     private void moverArte() {
         if (grande == null) return;
         float e = expandir.v;
+        // cada cuadro de la animacion, no solo cuando se mueve la tarjeta
+        ponerFondoTotal(Math.max(0, Math.min(1, e)) * panel.getAlpha());
         boolean volando = expandida || e > 0.005f;
         grande.setVisibility(volando ? VISIBLE : GONE);
         caratula.setAlpha(volando ? 0f : 1f);

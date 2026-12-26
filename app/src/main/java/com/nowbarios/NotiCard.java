@@ -33,7 +33,7 @@ import de.robv.android.xposed.XposedBridge;
 class NotiCard extends LinearLayout {
     private static int idCuadro;
 
-    private final ViewGroup cuadro;
+    private ViewGroup cuadro;
     private final ImageView caratula;
     private final TextView titulo, artista, transcurrido, restante;
     private final Puntos puntos;

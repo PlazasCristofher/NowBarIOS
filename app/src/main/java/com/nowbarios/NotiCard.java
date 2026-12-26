@@ -49,7 +49,7 @@ class NotiCard extends LinearLayout {
     private Bitmap arte;
     private boolean oscuro, reportado;
     private int tinte;
-    private long claveFondo, refrescado;
+    private long claveFondo, refrescado, ultimoDato;
 
     static void revisar(View v) {
         if (!(v instanceof FrameLayout) || v.getId() == View.NO_ID) return;
@@ -171,6 +171,17 @@ class NotiCard extends LinearLayout {
         setVisibility(INVISIBLE); // hasta saber que cancion es
     }
 
+    private void alDia() {
+        try {
+            actualizar();
+        } catch (Throwable t) {
+            if (!reportado) {
+                reportado = true;
+                XposedBridge.log(t);
+            }
+        }
+    }
+
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
@@ -189,13 +200,13 @@ class NotiCard extends LinearLayout {
     // Mientras estemos visibles, lo de Samsung queda transparente
     private final ViewTreeObserver.OnPreDrawListener antes = () -> {
         boolean nuestro = getVisibility() == VISIBLE;
-        if (nuestro) fondo();
         // recien abierto el panel: actualizar ya, sin esperar el tick
         if (SystemClock.uptimeMillis() - refrescado > 400) {
             refrescado = SystemClock.uptimeMillis();
-            removeCallbacks(tick);
-            post(tick);
+            alDia(); // antes de dibujar, para que no asome lo de Samsung
+            nuestro = getVisibility() == VISIBLE;
         }
+        if (nuestro) fondo();
         for (int i = 0; i < cuadro.getChildCount(); i++) {
             View h = cuadro.getChildAt(i);
             if (h != this) h.setTransitionAlpha(nuestro ? 0 : 1);
@@ -207,6 +218,7 @@ class NotiCard extends LinearLayout {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         getViewTreeObserver().addOnPreDrawListener(antes);
+        alDia();
         removeCallbacks(tick);
         post(tick);
     }
@@ -319,11 +331,16 @@ class NotiCard extends LinearLayout {
 
     private void actualizar() {
         refrescado = SystemClock.uptimeMillis();
+        MediaController anterior = control;
         control = buscar();
+        // al cambiar de cancion el titulo de Samsung tarda: seguimos con la misma app
+        if (control == null) control = anterior;
         MediaMetadata md = control == null ? null : control.getMetadata();
         PlaybackState estado = control == null ? null : control.getPlaybackState();
+        if (md != null && estado != null) ultimoDato = refrescado;
         if (md == null || estado == null) {
-            // sin datos se deja el reproductor de Samsung
+            // un hueco corto al cambiar de cancion no devuelve el de Samsung
+            if (getVisibility() == VISIBLE && refrescado - ultimoDato < 1500) return;
             if (getVisibility() != INVISIBLE) {
                 setVisibility(INVISIBLE);
                 cuadro.invalidate();

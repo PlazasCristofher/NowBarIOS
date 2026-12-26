@@ -63,7 +63,8 @@ class PlayerCard extends FrameLayout {
     private Drawable vidrio;
     private boolean regionTactil;
 
-    private Resorte aparece, expandir, arte, prensa, lado;
+    private Resorte aparece, expandir, arte, prensa, lado, cede;
+    private boolean cediendo;
 
     private MediaController control;
     private long duracion;
@@ -109,8 +110,10 @@ class PlayerCard extends FrameLayout {
     private static PlayerCard instancia;
     private View fondoTotal;
     private FondoCapturado imagenTotal;
+    private Drawable vidrioTotal;
     private long refrescado;
     private float limite;
+    private long ultimoDato;
     View ancla;
     private final ViewTreeObserver.OnPreDrawListener alDibujar = () -> {
         revisar();
@@ -179,17 +182,24 @@ class PlayerCard extends FrameLayout {
         }
         if (ancla == null || !(ancla.getRootView() instanceof ViewGroup)) return;
         ViewGroup raiz = (ViewGroup) ancla.getRootView();
-        if (fondoTotal == null) {
-            fondoTotal = new View(raiz.getContext());
-            imagenTotal = new FondoCapturado(fondoTotal, 9);
-            imagenTotal.setTinte(0x26000000);
-            fondoTotal.setBackground(imagenTotal);
-        }
+        if (fondoTotal == null) fondoTotal = new View(raiz.getContext());
         if (fondoTotal.getParent() != raiz) {
             if (fondoTotal.getParent() != null) ((ViewGroup) fondoTotal.getParent()).removeView(fondoTotal);
             raiz.addView(fondoTotal, 0, new ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            vidrioTotal = null; // el blur en vivo pertenece a una ventana concreta
         }
+        if (ponerVidrioTotal()) {
+            vidrioTotal.setAlpha((int) (255 * Math.min(1, alfa)));
+            fondoTotal.setAlpha(1);
+            fondoTotal.setVisibility(VISIBLE);
+            return;
+        }
+        if (imagenTotal == null) {
+            imagenTotal = new FondoCapturado(fondoTotal, 9);
+            imagenTotal.setTinte(0x26000000);
+        }
+        if (fondoTotal.getBackground() != imagenTotal) fondoTotal.setBackground(imagenTotal);
         if (fondoTotal.getVisibility() != VISIBLE) {
             // sin imagen no se muestra nada: se queda el fondo normal
             if (fondoTotal.getDisplay() != null && !imagenTotal.capturar()) return;
@@ -197,6 +207,32 @@ class PlayerCard extends FrameLayout {
         }
         if (fondoTotal.getDisplay() != null) imagenTotal.capturar();
         fondoTotal.setAlpha(alfa);
+    }
+
+    /**
+     * Blur en vivo de lo que hay detras de la ventana del bloqueo (el fondo,
+     * tambien si es animado). Falso si el sistema no permite blur.
+     */
+    private boolean ponerVidrioTotal() {
+        try {
+            if (!getContext().getSystemService(WindowManager.class).isCrossWindowBlurEnabled()) {
+                vidrioTotal = null;
+                return false;
+            }
+            if (vidrioTotal == null) {
+                Object raiz = XposedHelpers.callMethod(fondoTotal, "getViewRootImpl");
+                if (raiz == null) return false;
+                Drawable d = (Drawable) XposedHelpers.callMethod(raiz, "createBackgroundBlurDrawable");
+                XposedHelpers.callMethod(d, "setBlurRadius", dp(80));
+                XposedHelpers.callMethod(d, "setColor", 0x33000000);
+                vidrioTotal = d;
+            }
+            if (fondoTotal.getBackground() != vidrioTotal) fondoTotal.setBackground(vidrioTotal);
+            return true;
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+            return false;
+        }
     }
 
     private void seguir(View nueva) {
@@ -220,7 +256,7 @@ class PlayerCard extends FrameLayout {
                         XposedHelpers.callMethod(args[0], "setTouchableInsets", 3); // solo la region
                         Region region = (Region) XposedHelpers.getObjectField(args[0], "touchableRegion");
                         Rect r = new Rect();
-                        if (visible && alfaSistema > 0.5f) {
+                        if (visible && alfaSistema > 0.5f && !cediendo) {
                             int[] pos = new int[2];
                             panel.getLocationInWindow(pos);
                             r.set(pos[0], pos[1], pos[0] + panel.getWidth(), pos[1] + panel.getHeight());
@@ -377,9 +413,7 @@ class PlayerCard extends FrameLayout {
             getLocationOnScreen(pos);
             limite = pos[1] + panel.getBottom() - dp(4);
         }
-        boolean si = puede && hayMusica && alfa > 0.02f && !bajando && !tapadaPorSalida()
-                // una tarjeta abierta de la Now Bar (No molestar, etc.) tiene prioridad
-                && !(limite > 0 && NowBar.otraTarjetaEncima(limite));
+        boolean si = puede && hayMusica && alfa > 0.02f && !bajando && !tapadaPorSalida();
         if (si && trasBajar) {
             // despues del gesto solo vuelve si el bloqueo quedo completo otra vez
             si = alfa > 0.9f && SystemClock.uptimeMillis() > esperaHasta;
@@ -389,7 +423,16 @@ class PlayerCard extends FrameLayout {
             alfaSistema = alfa;
             if (visible) pintar();
         }
+        // una tarjeta abierta de la Now Bar (No molestar, etc.) tiene prioridad:
+        // nos quitamos con una animacion corta y volvemos igual
+        boolean tapada = si && limite > 0 && NowBar.otraTarjetaEncima(limite);
+        boolean yaVisible = visible;
         mostrar(si);
+        if (si && (tapada != cediendo || !yaVisible)) {
+            cediendo = tapada;
+            if (yaVisible) cede.ir(tapada ? 1 : 0);
+            else cede.fijar(tapada ? 1 : 0);
+        }
     }
 
     private void mostrar(boolean si) {
@@ -419,12 +462,14 @@ class PlayerCard extends FrameLayout {
         float a = aparece.v, avance = Deslizar.avance();
         float alfa = Math.max(0, Math.min(1, a * 1.4f)) * alfaSistema * (1 - avance)
                 * Math.max(0, 1 + lado.v / Math.max(1, getWidth()));
-        float escala = (0.88f + 0.12f * a) * (1 - 0.1f * avance) * prensa.v;
+        float c = Math.max(0, Math.min(1, cede.v));
+        alfa *= 1 - c;
+        float escala = (0.88f + 0.12f * a) * (1 - 0.1f * avance) * prensa.v * (1 - 0.06f * c);
         panel.setAlpha(alfa);
         panel.setScaleX(escala);
         panel.setScaleY(escala);
         panel.setTranslationX(lado.v);
-        panel.setTranslationY((1 - a) * dp(56) + Deslizar.subida.v * 0.7f);
+        panel.setTranslationY((1 - a) * dp(56) + Deslizar.subida.v * 0.7f + c * dp(36));
         if (vidrio != null) vidrio.setAlpha((int) (255 * alfa));
         // al moverse la tarjeta, el pedazo de fondo que muestra cambia
         else if (capturado != null) panel.invalidate();
@@ -505,6 +550,7 @@ class PlayerCard extends FrameLayout {
         aparece = new Resorte(0, 0.5f, 0.74f, v -> pintar());
         prensa = new Resorte(1, 0.35f, 0.62f, v -> pintar());
         lado = new Resorte(0, 0.42f, 0.86f, v -> pintar());
+        cede = new Resorte(0, 0.24f, 1f, v -> pintar());
         expandir = new Resorte(0, 0.5f, 0.82f, v -> moverArte());
         arte = new Resorte(1, 0.45f, 0.6f, v -> moverArte());
 
@@ -858,7 +904,17 @@ class PlayerCard extends FrameLayout {
     }
 
     private void releer() {
-        control = buscar();
+        MediaController nuevo = buscar();
+        MediaMetadata datos = nuevo == null ? null : nuevo.getMetadata();
+        boolean completo = datos != null && nuevo.getPlaybackState() != null
+                && !TextUtils.isEmpty(datos.getText(MediaMetadata.METADATA_KEY_TITLE));
+        // entre cancion y cancion los datos faltan un instante: no soltar la Now Bar
+        if (completo) ultimoDato = SystemClock.uptimeMillis();
+        else if (hayMusica && SystemClock.uptimeMillis() - ultimoDato < 1500) {
+            sucio = true;
+            return;
+        }
+        control = nuevo;
         if (control == null) {
             hayMusica = false;
             descartada = null;

@@ -77,8 +77,23 @@ final class NowBar {
                 }
                 if (alfa < 0.1f) continue;
                 caja.getLocationOnScreen(pos);
-                if (pos[1] < limite) return true;
+                if (pos[1] < limite || abierta(v)) return true;
             } catch (Throwable ignorada) { }
+        }
+        return false;
+    }
+
+    /** La marca "expandida" de Samsung cambia apenas empieza la animacion. */
+    private static boolean abierta(View v) {
+        for (Class<?> c = v.getClass(); c != null; c = c.getSuperclass()) {
+            if (!c.getName().equals("com.samsung.android.app.facewidget.presentation.a")) continue;
+            try {
+                java.lang.reflect.Field f = c.getDeclaredField("i0");
+                f.setAccessible(true);
+                return f.getBoolean(v);
+            } catch (Exception e) {
+                return false;
+            }
         }
         return false;
     }

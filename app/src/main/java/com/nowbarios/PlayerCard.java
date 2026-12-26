@@ -117,6 +117,7 @@ class PlayerCard extends FrameLayout {
     private boolean tapado;
     private float alfaAnterior = 1;
     private long completoDesde;
+    private long quiereDesde;
     private long ultimoDato;
     View ancla;
     private final ViewTreeObserver.OnPreDrawListener alDibujar = () -> {
@@ -448,6 +449,16 @@ class PlayerCard extends FrameLayout {
         // nos quitamos con una animacion corta y volvemos igual
         boolean tapada = si && limite > 0 && NowBar.otraTarjetaEncima(limite);
         boolean yaVisible = visible;
+        // para aparecer tiene que poder verse un rato seguido: un destello no basta
+        if (!si) quiereDesde = 0;
+        else if (!visible) {
+            long ahora = SystemClock.uptimeMillis();
+            if (quiereDesde == 0) {
+                quiereDesde = ahora;
+                postDelayed(this::revisar, 270);
+            }
+            if (ahora - quiereDesde < 250) si = false;
+        }
         mostrar(si);
         if (si && (tapada != cediendo || !yaVisible)) {
             cediendo = tapada;

@@ -1,12 +1,17 @@
 package com.nowbarios;
 
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 
 import java.util.Map;
 import java.util.WeakHashMap;
 
+import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
+import de.robv.android.xposed.XposedHelpers;
 
 /**
  * Apaga el reproductor de la Now Bar antes de que llegue a dibujarse.
@@ -17,8 +22,19 @@ final class NowBar {
     private static final Map<View, Boolean> vistas = new WeakHashMap<>();
     private static boolean suprimida;
 
+    /** las demas tarjetas de la Now Bar (modos, llamada, cronometro...) */
+    private static final Map<View, Boolean> tarjetas = new WeakHashMap<>();
+    private static boolean tactoEnganchado;
+    private static String ultimoArbol = "";
+    private static float bajoX, bajoY;
+
     static void revisarNueva(View v) {
         String n = v.getClass().getName();
+        if (n.endsWith(".NowBarCardStackView")) engancharTacto(v.getClass());
+        if (n.startsWith("com.samsung.android.app.facewidget.presentation.NowBar")
+                && n.endsWith("CardView") && !n.endsWith(".NowBarMediaCardView")) {
+            tarjetas.put(v, true);
+        }
         if (!n.endsWith(".NowBarMediaCardView") && !n.endsWith(".NowBarMediaExpandPlayerView")) return;
         if (vistas.containsKey(v)) {
             aplicar(v);
@@ -45,6 +61,85 @@ final class NowBar {
         });
         if (v.isAttachedToWindow()) v.getViewTreeObserver().addOnPreDrawListener(antes);
         XposedBridge.log("NowBarIOS: Now Bar controlada " + n);
+    }
+
+    /** Hay una tarjeta del sistema abierta que llega hasta donde esta la nuestra? */
+    static boolean otraTarjetaEncima(float limite) {
+        int[] pos = new int[2];
+        for (View v : tarjetas.keySet()) {
+            if (!v.isAttachedToWindow() || !v.isShown()) continue;
+            try {
+                View caja = (View) XposedHelpers.callMethod(v, "getCardViewContainer");
+                if (caja == null || !caja.isShown() || caja.getHeight() == 0) continue;
+                float alfa = caja.getTransitionAlpha();
+                for (Object p = caja; p instanceof View; p = ((View) p).getParent()) {
+                    alfa *= ((View) p).getAlpha();
+                }
+                if (alfa < 0.1f) continue;
+                caja.getLocationOnScreen(pos);
+                if (pos[1] < limite) return true;
+            } catch (Throwable ignorada) { }
+        }
+        return false;
+    }
+
+    /**
+     * Un toque (no un deslizamiento) sobre la Now Bar cuando arriba esta la
+     * musica abriria el reproductor de Samsung debajo del nuestro: se cancela.
+     */
+    private static void engancharTacto(Class<?> pila) {
+        if (tactoEnganchado) return;
+        tactoEnganchado = true;
+        try {
+            XposedHelpers.findAndHookMethod(pila, "dispatchTouchEvent", MotionEvent.class,
+                    new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam param) {
+                            MotionEvent e = (MotionEvent) param.args[0];
+                            View stack = (View) param.thisObject;
+                            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                                bajoX = e.getRawX();
+                                bajoY = e.getRawY();
+                                anotarArbol(stack);
+                                return;
+                            }
+                            if (!suprimida || e.getActionMasked() != MotionEvent.ACTION_UP) return;
+                            int holgura = ViewConfiguration.get(stack.getContext()).getScaledTouchSlop();
+                            if (Math.abs(e.getRawX() - bajoX) > holgura
+                                    || Math.abs(e.getRawY() - bajoY) > holgura) return;
+                            Object arriba = XposedHelpers.callMethod(stack, "getTopCard");
+                            if (arriba != null && arriba.getClass().getName()
+                                    .endsWith(".NowBarMediaCardView")) {
+                                e.setAction(MotionEvent.ACTION_CANCEL);
+                            }
+                        }
+                    });
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
+    }
+
+    /** Diagnostico: que hay dentro de la Now Bar (solo si cambio). */
+    private static void anotarArbol(View pila) {
+        StringBuilder s = new StringBuilder();
+        anotar(pila, 0, s);
+        if (s.toString().equals(ultimoArbol)) return;
+        ultimoArbol = s.toString();
+        XposedBridge.log("NowBarIOS: pila Now Bar\n" + s);
+    }
+
+    private static void anotar(View v, int nivel, StringBuilder s) {
+        int[] pos = new int[2];
+        v.getLocationOnScreen(pos);
+        for (int i = 0; i < nivel; i++) s.append(' ');
+        s.append(v.getClass().getSimpleName()).append(" vis=").append(v.getVisibility())
+                .append(" a=").append(v.getAlpha()).append(" ta=").append(v.getTransitionAlpha())
+                .append(" y=").append(pos[1]).append(' ').append(v.getWidth()).append('x')
+                .append(v.getHeight()).append('\n');
+        if (nivel < 3 && v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) anotar(g.getChildAt(i), nivel + 1, s);
+        }
     }
 
     static void suprimir(boolean si) {

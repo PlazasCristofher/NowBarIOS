@@ -110,6 +110,7 @@ class PlayerCard extends FrameLayout {
     private View fondoTotal;
     private FondoCapturado imagenTotal;
     private long refrescado;
+    private float limite;
     View ancla;
     private final ViewTreeObserver.OnPreDrawListener alDibujar = () -> {
         revisar();
@@ -370,7 +371,15 @@ class PlayerCard extends FrameLayout {
             revisarTema();
         }
         float alfa = puede ? alfaBloqueo() : 0;
-        boolean si = puede && hayMusica && alfa > 0.02f && !bajando && !tapadaPorSalida();
+        if (visible && panel.getHeight() > 0) {
+            // borde inferior de la tarjeta sin contar animaciones; se recuerda al ocultarla
+            int[] pos = new int[2];
+            getLocationOnScreen(pos);
+            limite = pos[1] + panel.getBottom() - dp(4);
+        }
+        boolean si = puede && hayMusica && alfa > 0.02f && !bajando && !tapadaPorSalida()
+                // una tarjeta abierta de la Now Bar (No molestar, etc.) tiene prioridad
+                && !(limite > 0 && NowBar.otraTarjetaEncima(limite));
         if (si && trasBajar) {
             // despues del gesto solo vuelve si el bloqueo quedo completo otra vez
             si = alfa > 0.9f && SystemClock.uptimeMillis() > esperaHasta;
